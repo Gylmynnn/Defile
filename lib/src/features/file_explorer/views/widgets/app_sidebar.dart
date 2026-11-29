@@ -121,6 +121,7 @@ class AppSidebar extends StatelessWidget {
   // Favorites
   // ==========================================
 
+  /// Favorites rendered as the collapsed rail group.
   List<Widget> _favoritesSection(
     BuildContext context,
     FileExplorerController c,
@@ -130,41 +131,16 @@ class AppSidebar extends StatelessWidget {
       Obx(() {
         final List<String> paths = favorites.paths.toList(growable: false);
 
-        if (collapsed) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const _RailGroupDivider(),
-              _FavoritesDropZone(
-                onDirectories: (dropped) => _addFavorites(favorites, dropped),
-                builder: (context, hovering) => _FavoritesRailHeader(
-                  dropping: hovering,
-                  empty: paths.isEmpty,
-                ),
-              ),
-              for (final path in paths)
-                _favoriteTile(context, c, favorites, path),
-            ],
-          );
-        }
-
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            const _RailGroupDivider(),
             _FavoritesDropZone(
               onDirectories: (dropped) => _addFavorites(favorites, dropped),
-              builder: (context, hovering) => _SidebarGroupLabel(
-                'Favorites',
-                icon: CupertinoIcons.heart_fill,
+              builder: (context, hovering) => _FavoritesRailHeader(
                 dropping: hovering,
+                empty: paths.isEmpty,
               ),
-            ),
-            // The drop placeholder stays pinned above the pinned folders, so
-            // adding another favorite is always one drag away.
-            _FavoritesDropZone(
-              onDirectories: (dropped) => _addFavorites(favorites, dropped),
-              builder: (context, hovering) =>
-                  _FavoritesEmptyTile(dropping: hovering),
             ),
             for (final path in paths)
               _favoriteTile(context, c, favorites, path),
@@ -172,6 +148,41 @@ class AppSidebar extends StatelessWidget {
         );
       }),
     ];
+  }
+
+  /// Favorites rendered as an expanded section. The label (and its divider)
+  /// sits above the border, so only the entries are enclosed by it.
+  Widget _favoritesExpandedSection(
+    BuildContext context,
+    FileExplorerController c,
+    FavoritesService favorites,
+  ) {
+    return Obx(() {
+      final List<String> paths = favorites.paths.toList(growable: false);
+
+      return _section(
+        context,
+        <Widget>[
+          // The drop placeholder stays pinned above the pinned folders, so
+          // adding another favorite is always one drag away.
+          _FavoritesDropZone(
+            onDirectories: (dropped) => _addFavorites(favorites, dropped),
+            builder: (context, hovering) =>
+                _FavoritesEmptyTile(dropping: hovering),
+          ),
+          for (final path in paths)
+            _favoriteTile(context, c, favorites, path),
+        ],
+        header: _FavoritesDropZone(
+          onDirectories: (dropped) => _addFavorites(favorites, dropped),
+          builder: (context, hovering) => _SidebarGroupLabel(
+            'Favorites',
+            icon: CupertinoIcons.heart_fill,
+            dropping: hovering,
+          ),
+        ),
+      );
+    });
   }
 
   Widget _favoriteTile(
@@ -186,11 +197,14 @@ class AppSidebar extends StatelessWidget {
       kind: rust_system.PlaceKind.folder,
     );
 
+    // Read during the enclosing Obx build (the drop builder runs later).
+    final bool active = c.isPlaceActive(place);
+
     Widget tile(bool dropping) => _PlaceTile(
       place: place,
       icon: CupertinoIcons.heart_fill,
       collapsed: collapsed,
-      active: c.isPlaceActive(place),
+      active: active,
       dropping: dropping,
       onTap: () => c.openPlace(place),
       onMiddleClick: () => _openPlaceInNewTab(place),
@@ -299,36 +313,81 @@ class AppSidebar extends StatelessWidget {
             _SidebarHeader(collapsed: collapsed),
             Expanded(
               child: Obx(() {
-                return ListView(
-                  padding: const EdgeInsets.only(top: 2, bottom: 12),
-                  children: [
-                    for (final place in c.quickPlaces)
-                      _placeTile(context, c, place, icon: placeIcon(place)),
-                    if (favorites != null)
-                      ..._favoritesSection(context, c, favorites),
-                    if (c.folderPlaces.isNotEmpty) ...[
-                      if (collapsed)
-                        const _RailGroupDivider()
-                      else
-                        const _SidebarGroupLabel('Places'),
-                      for (final place in c.folderPlaces)
-                        _placeTile(
+                return ScrollConfiguration(
+                  // Scrollable, but without the desktop scrollbar chrome.
+                  behavior: ScrollConfiguration.of(
+                    context,
+                  ).copyWith(scrollbars: false),
+                  child: ListView(
+                    padding: const EdgeInsets.only(top: 2, bottom: 12),
+                    children: [
+                      if (collapsed) ...[
+                        for (final place in c.quickPlaces)
+                          _placeTile(
+                            context,
+                            c,
+                            place,
+                            icon: placeIcon(place),
+                          ),
+                        if (favorites != null)
+                          ..._favoritesSection(context, c, favorites),
+                        if (c.folderPlaces.isNotEmpty) ...[
+                          const _RailGroupDivider(),
+                          for (final place in c.folderPlaces)
+                            _placeTile(
+                              context,
+                              c,
+                              place,
+                              icon: folderPlaceIcon(place),
+                            ),
+                        ],
+                        if (c.drivePlaces.isNotEmpty) ...[
+                          const _RailGroupDivider(),
+                          for (final place in c.drivePlaces)
+                            _driveTile(context, c, place),
+                        ],
+                      ] else ...[
+                        _section(
                           context,
-                          c,
-                          place,
-                          icon: folderPlaceIcon(place),
-                          // iconColor: context.colors.folder,
+                          <Widget>[
+                            for (final place in c.quickPlaces)
+                              _placeTile(
+                                context,
+                                c,
+                                place,
+                                icon: placeIcon(place),
+                              ),
+                          ],
+                          header: const _SidebarGroupLabel('Quick Access'),
                         ),
+                        if (favorites != null)
+                          _favoritesExpandedSection(context, c, favorites),
+                        if (c.folderPlaces.isNotEmpty)
+                          _section(
+                            context,
+                            <Widget>[
+                              for (final place in c.folderPlaces)
+                                _placeTile(
+                                  context,
+                                  c,
+                                  place,
+                                  icon: folderPlaceIcon(place),
+                                ),
+                            ],
+                            header: const _SidebarGroupLabel('Places'),
+                          ),
+                        if (c.drivePlaces.isNotEmpty)
+                          _section(
+                            context,
+                            <Widget>[
+                              for (final place in c.drivePlaces)
+                                _driveTile(context, c, place),
+                            ],
+                            header: const _SidebarGroupLabel('Drives'),
+                          ),
+                      ],
                     ],
-                    if (c.drivePlaces.isNotEmpty) ...[
-                      if (collapsed)
-                        const _RailGroupDivider()
-                      else
-                        const _SidebarGroupLabel('Drives'),
-                      for (final place in c.drivePlaces)
-                        _driveTile(context, c, place),
-                    ],
-                  ],
+                  ),
                 );
               }),
             ),
@@ -336,6 +395,37 @@ class AppSidebar extends StatelessWidget {
         ),
       );
     });
+  }
+
+  /// Wraps a sidebar section's entries in a subtle bordered card. An optional
+  /// [header] (the group label with its divider) is kept outside the border.
+  /// An empty section draws nothing at all, header included.
+  Widget _section(
+    BuildContext context,
+    List<Widget> children, {
+    Widget? header,
+  }) {
+    if (children.isEmpty) return const SizedBox.shrink();
+
+    final Widget card = Container(
+      margin: EdgeInsets.fromLTRB(8, header == null ? 4 : 0, 8, 4),
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      decoration: BoxDecoration(
+        border: Border.all(color: context.colors.divider),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+
+    if (header == null) return card;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[header, card],
+    );
   }
 
   Widget _placeTile(
@@ -503,7 +593,7 @@ class _SidebarGroupLabel extends StatelessWidget {
         : context.colors.textFaint;
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 5),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 5),
       decoration: dropping
           ? BoxDecoration(
               color: context.colors.selection.withValues(alpha: 0.22),
@@ -578,8 +668,8 @@ class _PlaceTile extends StatelessWidget {
               onSecondaryTap?.call(details.globalPosition),
           child: Container(
             height: 27,
-            margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
             decoration: BoxDecoration(
               color: background,
               borderRadius: BorderRadius.circular(5),
@@ -682,16 +772,16 @@ class _DriveTile extends StatelessWidget {
           onSecondaryTapDown: (details) =>
               onSecondaryTap?.call(details.globalPosition),
           child: Container(
-            margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
             padding: const EdgeInsets.fromLTRB(10, 9, 10, 10),
             decoration: BoxDecoration(
               color: background,
               borderRadius: BorderRadius.circular(6),
-              border: Border.all(
-                color: dropping || active
-                    ? context.colors.selectionBorder
-                    : context.colors.divider,
-              ),
+              // border: Border.all(
+              //   color: dropping || active
+              //       ? context.colors.selectionBorder
+              //       : context.colors.divider,
+              // ),
             ),
             child: collapsed
                 ? Center(
@@ -854,7 +944,7 @@ class _FavoritesEmptyTile extends StatelessWidget {
 
     return Container(
       height: 27,
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+      margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: dropping
