@@ -828,8 +828,8 @@ class _ColumnRevealState extends State<_ColumnReveal>
   }
 }
 
-/// Compact file preview used by the Miller-columns preview pane: a one-line
-/// header plus the shared [PreviewContent] rendering.
+/// Compact file preview used by the Miller-columns preview pane: the shared
+/// [PreviewPane] (content above, INFORMATION card below).
 class _ColumnFilePreview extends StatelessWidget {
   const _ColumnFilePreview({required this.file});
 
@@ -837,45 +837,7 @@ class _ColumnFilePreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(color: context.colors.divider),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                file.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: context.colors.textStrong,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                fileTypeShortLabel(file.name),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  color: context.colors.textSecondary,
-                ),
-              ),
-            ],
-          ),
-        ),
-        Expanded(child: PreviewContent(file: file)),
-      ],
-    );
+    return PreviewPane(file: file);
   }
 }
 

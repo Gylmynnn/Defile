@@ -315,9 +315,7 @@ class _SidebarRailState extends State<_SidebarRail> {
             alignment: Alignment.centerRight,
             child: Container(
               width: 1,
-              color: _resizing
-                  ? context.colors.accent
-                  : Colors.transparent,
+              color: _resizing ? context.colors.accent : Colors.transparent,
             ),
           ),
         ),
@@ -348,21 +346,24 @@ class ExplorerBody extends StatelessWidget {
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                return Row(
+                return Column(
                   children: [
+                    // The toolbar, tab strip and status bar span the full
+                    // width; the preview docks beside the content only so it
+                    // never crops into them.
+                    ExplorerToolbar(),
+                    const ExplorerTabBar(),
                     Expanded(
-                      child: Column(
+                      child: Row(
                         children: [
-                          ExplorerToolbar(),
-                          const ExplorerTabBar(),
                           Expanded(
                             child: _EntryContentArea(paneOwner: controller),
                           ),
-                          ExplorerStatusBar(),
+                          PreviewPanel(availableWidth: constraints.maxWidth),
                         ],
                       ),
                     ),
-                    PreviewPanel(availableWidth: constraints.maxWidth),
+                    ExplorerStatusBar(),
                   ],
                 );
               },
@@ -563,17 +564,34 @@ class _SplitPane extends StatelessWidget {
 
           // Own preview per pane: below the content in side-by-side split,
           // beside the content in stacked split (reads better at half width
-          // vs half height).
+          // vs half height). The pane's toolbar and status bar stay full width
+          // so the preview never crops into them.
+          final Widget paneContent = _EntryContentArea(
+            key: ValueKey('pane:${tab.id}'),
+            paneOwner: tab.controller,
+            second: second,
+          );
+
+          final Widget contentArea = vertical
+              ? LayoutBuilder(
+                  builder: (context, constraints) {
+                    return Row(
+                      children: [
+                        Expanded(child: paneContent),
+                        PreviewPanel(
+                          availableWidth: constraints.maxWidth,
+                          enabledOverride: tab.controller.panePreviewEnabled,
+                        ),
+                      ],
+                    );
+                  },
+                )
+              : paneContent;
+
           final Widget mainArea = Column(
             children: [
               ExplorerToolbar(compact: true),
-              Expanded(
-                child: _EntryContentArea(
-                  key: ValueKey('pane:${tab.id}'),
-                  paneOwner: tab.controller,
-                  second: second,
-                ),
-              ),
+              Expanded(child: contentArea),
               if (!vertical)
                 PreviewBottomPanel(
                   availableWidth: 0,
@@ -594,21 +612,7 @@ class _SplitPane extends StatelessWidget {
                 width: 1.5,
               ),
             ),
-            child: vertical
-                ? LayoutBuilder(
-                    builder: (context, constraints) {
-                      return Row(
-                        children: [
-                          Expanded(child: mainArea),
-                          PreviewPanel(
-                            availableWidth: constraints.maxWidth,
-                            enabledOverride: tab.controller.panePreviewEnabled,
-                          ),
-                        ],
-                      );
-                    },
-                  )
-                : mainArea,
+            child: mainArea,
           );
         }),
       ),

@@ -1,23 +1,28 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:defile/src/rust/api/document.dart' as document;
 import 'package:defile/src/rust/api/file_entry.dart' as rust;
 import 'package:defile/src/rust/api/pdf.dart' as pdf;
+import 'package:defile/src/rust/api/properties.dart' as rust_properties;
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:path/path.dart' as p;
 
 import '../../../../theme/app_theme.dart';
+import '../../controllers/file_explorer_controller.dart';
 import '../../services/font_service.dart';
 import '../../services/theme_service.dart';
 import '../../utils/code_highlighter.dart';
 import '../../utils/file_types.dart';
 import '../../utils/formatters.dart';
+import '../../utils/image_metadata.dart';
 import 'explorer_scope.dart';
 
 part 'preview_document.dart';
+part 'preview_info.dart';
 part 'preview_media.dart';
 part 'preview_text.dart';
 
@@ -138,13 +143,7 @@ class _PreviewPanelState extends State<PreviewPanel> {
                 Container(
                   width: width,
                   decoration: BoxDecoration(color: context.colors.surface),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _PreviewHeader(file: file),
-                      Expanded(child: PreviewContent(file: file)),
-                    ],
-                  ),
+                  child: PreviewPane(file: file),
                 ),
               ],
             );
@@ -228,45 +227,12 @@ class _PreviewBottomPanelState extends State<PreviewBottomPanel> {
         );
       } else {
         final Widget infoPanel = Container(
-          width: 200,
+          width: 260,
           decoration: BoxDecoration(
             color: context.colors.surface,
             border: Border(left: BorderSide(color: context.colors.divider)),
           ),
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                file.name,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: context.colors.textStrong,
-                ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                file.isDirectory ? 'Folder' : fileTypeLabel(file.name),
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: context.colors.textSecondary,
-                ),
-              ),
-              if (!file.isDirectory) ...[
-                const Spacer(),
-                Text(
-                  formatBytes(file.sizeBytes),
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: context.colors.textFaint,
-                  ),
-                ),
-              ],
-            ],
-          ),
+          child: PreviewInfoCard(file: file, showDivider: false),
         );
 
         content = Row(
@@ -332,41 +298,40 @@ class _PreviewBottomPanelState extends State<PreviewBottomPanel> {
   }
 }
 
-class _PreviewHeader extends StatelessWidget {
-  const _PreviewHeader({required this.file});
+/// Vertical preview used by the docked panel and the Miller-columns pane:
+/// everything is packed to the top — the content hugs the picture's own height
+/// and the INFORMATION card sits directly under it, leaving any spare room at
+/// the bottom rather than pushing the card down. The card scrolls when the
+/// panel is too short for every row.
+class PreviewPane extends StatelessWidget {
+  const PreviewPane({super.key, required this.file});
 
   final rust.FileEntry file;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: context.colors.divider)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            file.name,
-            style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-              color: context.colors.textStrong,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double maxCardHeight = (constraints.maxHeight * 0.62).clamp(
+          140.0,
+          480.0,
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Loose rather than expanded: a picture sizes to itself so the
+            // card can follow immediately; text/PDF still fill the space.
+            Flexible(
+              fit: FlexFit.loose,
+              child: PreviewContent(file: file),
             ),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          const SizedBox(height: 6),
-          Text(
-            file.isDirectory ? 'Folder' : fileTypeLabel(file.name),
-            style: TextStyle(
-              fontSize: 11.5,
-              color: context.colors.textSecondary,
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxCardHeight),
+              child: PreviewInfoCard(file: file),
             ),
-          ),
-        ],
-      ),
+          ],
+        );
+      },
     );
   }
 }
