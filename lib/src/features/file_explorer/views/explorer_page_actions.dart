@@ -2,7 +2,9 @@ part of 'file_explorer_page.dart';
 
 extension _ExplorerPageActions on _EntryContentState {
   FavoritesService? get _favoritesService =>
-      Get.isRegistered<FavoritesService>() ? Get.find<FavoritesService>() : null;
+      Get.isRegistered<FavoritesService>()
+      ? Get.find<FavoritesService>()
+      : null;
 
   Future<void> _toggleFavoritePath(String path, {String? label}) async {
     final FavoritesService? favorites = _favoritesService;
@@ -25,6 +27,9 @@ extension _ExplorerPageActions on _EntryContentState {
     rust.FileEntry entry,
     Offset position,
   ) {
+    // The portal chooser is a locked-down dialog: no context actions there.
+    if (widget.portalMode) return;
+
     final List<rust.FileEntry> targets = controller.selection.isEmpty
         ? <rust.FileEntry>[entry]
         : controller.selection.toList();
@@ -58,7 +63,7 @@ extension _ExplorerPageActions on _EntryContentState {
               onSelected: () => controller.openTerminalAt(entry.path),
             ),
           ),
-        if (single && entry.isDirectory)
+        if (!widget.portalMode && single && entry.isDirectory)
           ContextMenuActionEntry(
             ContextMenuAction(
               icon: Icons.tab,
@@ -67,7 +72,7 @@ extension _ExplorerPageActions on _EntryContentState {
                   Get.find<ExplorerTabsController>().addTab(path: entry.path),
             ),
           ),
-        if (single && entry.isDirectory && !inTrash)
+        if (!widget.portalMode && single && entry.isDirectory && !inTrash)
           ContextMenuActionEntry(
             ContextMenuAction(
               icon: Icons.splitscreen,
@@ -91,9 +96,7 @@ extension _ExplorerPageActions on _EntryContentState {
               icon: isFavorite
                   ? CupertinoIcons.heart_fill
                   : CupertinoIcons.heart,
-              label: isFavorite
-                  ? 'Remove from Favorites'
-                  : 'Add to Favorites',
+              label: isFavorite ? 'Remove from Favorites' : 'Add to Favorites',
               onSelected: () =>
                   _toggleFavoritePath(entry.path, label: entry.name),
             ),
@@ -221,6 +224,9 @@ extension _ExplorerPageActions on _EntryContentState {
   }
 
   void _showBackgroundMenu(BuildContext context, Offset position) {
+    // No background actions while the portal chooser is up.
+    if (widget.portalMode) return;
+
     controller.clearSelection();
 
     final bool inTrash = controller.isCurrentInTrash;
@@ -417,38 +423,13 @@ extension _ExplorerPageActions on _EntryContentState {
   }
 
   void _showRenameDialog(BuildContext context, rust.FileEntry entry) {
-    final TextEditingController textController = TextEditingController(
-      text: entry.name,
-    );
-
-    showAppDialog(
-      builder: (_) => AppDialog(
+    showAppDialog<void>(
+      builder: (_) => AppTextPromptDialog(
         title: 'Rename',
-        width: 360,
-        content: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-          child: TextField(
-            controller: textController,
-            autofocus: true,
-            decoration: const InputDecoration(labelText: 'New name'),
-            onSubmitted: (value) {
-              Get.back();
-              controller.renameEntry(entry, value);
-            },
-          ),
-        ),
-        actions: [
-          AppDialogButton(label: 'Cancel', onTap: Get.back),
-          AppDialogButton(
-            label: 'Save',
-            primary: true,
-            onTap: () {
-              final String newName = textController.text;
-              Get.back();
-              controller.renameEntry(entry, newName);
-            },
-          ),
-        ],
+        labelText: 'New name',
+        confirmLabel: 'Save',
+        initialValue: entry.name,
+        onSubmit: (String value) => controller.renameEntry(entry, value),
       ),
     );
   }
@@ -458,86 +439,14 @@ extension _ExplorerPageActions on _EntryContentState {
         ? _defaultArchiveName(targets.first.name)
         : 'archive';
 
-    final TextEditingController textController = TextEditingController(
-      text: defaultName,
-    );
-
-    String format = 'zip';
-
-    showAppDialog(
-      builder: (_) => AppDialog(
-        title: 'Compress',
-        width: 360,
-        content: StatefulBuilder(
-          builder: (context, setDialogState) {
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextField(
-                    controller: textController,
-                    autofocus: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Archive name',
-                      hintText: 'Example: Documents',
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    'Format',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.4,
-                      color: context.colors.textFaint,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: context.colors.window,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: context.colors.border),
-                    ),
-                    child: Row(
-                      children: [
-                        for (final entry in _archiveFormats.entries)
-                          Expanded(
-                            child: _ArchiveFormatSegment(
-                              label: entry.key,
-                              hint: entry.value,
-                              active: format == entry.value,
-                              onTap: () =>
-                                  setDialogState(() => format = entry.value),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
+    showAppDialog<void>(
+      builder: (_) => _CompressPromptDialog(
+        defaultName: defaultName,
+        onSubmit: (String name, String format) => controller.compressEntries(
+          targets,
+          archiveName: name,
+          format: format,
         ),
-        actions: [
-          AppDialogButton(label: 'Cancel', onTap: Get.back),
-          AppDialogButton(
-            label: 'Compress',
-            primary: true,
-            onTap: () {
-              final String name = textController.text;
-              Get.back();
-              controller.compressEntries(
-                targets,
-                archiveName: name,
-                format: format,
-              );
-            },
-          ),
-        ],
       ),
     );
   }
@@ -553,43 +462,15 @@ extension _ExplorerPageActions on _EntryContentState {
       archiveRootName(fileName) ?? fileName;
 
   void _showCreateEntryDialog(BuildContext context, {required bool directory}) {
-    final TextEditingController textController = TextEditingController();
-
-    showAppDialog(
-      builder: (_) => AppDialog(
+    showAppDialog<void>(
+      builder: (_) => AppTextPromptDialog(
         title: directory ? 'New folder' : 'New file',
-        width: 360,
-        content: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-          child: TextField(
-            controller: textController,
-            autofocus: true,
-            decoration: InputDecoration(
-              labelText: directory ? 'Folder name' : 'File name',
-              hintText: directory ? 'Example: Projects' : 'Example: notes.txt',
-            ),
-            onSubmitted: (value) {
-              Get.back();
-              directory
-                  ? controller.createDirectory(value)
-                  : controller.createFile(value);
-            },
-          ),
-        ),
-        actions: [
-          AppDialogButton(label: 'Cancel', onTap: Get.back),
-          AppDialogButton(
-            label: 'Create',
-            primary: true,
-            onTap: () {
-              final String name = textController.text;
-              Get.back();
-              directory
-                  ? controller.createDirectory(name)
-                  : controller.createFile(name);
-            },
-          ),
-        ],
+        labelText: directory ? 'Folder name' : 'File name',
+        hintText: directory ? 'Example: Projects' : 'Example: notes.txt',
+        confirmLabel: 'Create',
+        onSubmit: (String value) => directory
+            ? controller.createDirectory(value)
+            : controller.createFile(value),
       ),
     );
   }
@@ -703,6 +584,101 @@ class _ArchiveFormatSegment extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _CompressPromptDialog extends StatefulWidget {
+  const _CompressPromptDialog({
+    required this.defaultName,
+    required this.onSubmit,
+  });
+
+  final String defaultName;
+  final void Function(String name, String format) onSubmit;
+
+  @override
+  State<_CompressPromptDialog> createState() => _CompressPromptDialogState();
+}
+
+class _CompressPromptDialogState extends State<_CompressPromptDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.defaultName,
+  );
+  String _format = 'zip';
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final String name = _controller.text;
+    Get.back();
+    widget.onSubmit(name, _format);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppDialog(
+      title: 'Compress',
+      width: 360,
+      content: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Archive name',
+                hintText: 'Example: Documents',
+              ),
+              onSubmitted: (_) => _submit(),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Format',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.4,
+                color: context.colors.textFaint,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: context.colors.window,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: context.colors.border),
+              ),
+              child: Row(
+                children: [
+                  for (final entry
+                      in _ExplorerPageActions._archiveFormats.entries)
+                    Expanded(
+                      child: _ArchiveFormatSegment(
+                        label: entry.key,
+                        hint: entry.value,
+                        active: _format == entry.value,
+                        onTap: () => setState(() => _format = entry.value),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        AppDialogButton(label: 'Cancel', onTap: Get.back),
+        AppDialogButton(label: 'Compress', primary: true, onTap: _submit),
+      ],
     );
   }
 }

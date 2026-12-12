@@ -29,6 +29,7 @@ import 'widgets/explorer_status_bar.dart';
 import 'widgets/explorer_tab_bar.dart';
 import 'widgets/explorer_toolbar.dart';
 import 'widgets/open_with_submenu.dart';
+import 'widgets/portal_pick_bar.dart';
 import 'widgets/preview_panel.dart';
 import 'widgets/properties_dialog.dart';
 
@@ -46,86 +47,100 @@ part 'explorer_page_extras.dart';
 class FileExplorerPage extends StatelessWidget {
   const FileExplorerPage({super.key});
 
+  bool get _inPortalMode =>
+      Get.isRegistered<PortalPickController>() &&
+      Get.find<PortalPickController>().queue.isNotEmpty;
+
   @override
   Widget build(BuildContext context) {
     final ExplorerTabsController tabs = Get.find<ExplorerTabsController>();
 
+    void runOutsidePortal(VoidCallback action) {
+      if (_inPortalMode) return;
+      action();
+    }
+
     return Scaffold(
       body: CallbackShortcuts(
         bindings: {
-          // Tab management
+          // Tab management (disabled in portal chooser mode)
           const SingleActivator(LogicalKeyboardKey.keyT, control: true): () =>
-              tabs.addTab(),
+              runOutsidePortal(() => tabs.addTab()),
           const SingleActivator(LogicalKeyboardKey.keyT, meta: true): () =>
-              tabs.addTab(),
+              runOutsidePortal(() => tabs.addTab()),
           const SingleActivator(
             LogicalKeyboardKey.keyT,
             control: true,
             shift: true,
           ): () =>
-              tabs.reopenClosedTab(),
+              runOutsidePortal(() => tabs.reopenClosedTab()),
           const SingleActivator(
             LogicalKeyboardKey.keyT,
             meta: true,
             shift: true,
           ): () =>
-              tabs.reopenClosedTab(),
-          const SingleActivator(LogicalKeyboardKey.keyW, control: true):
-              tabs.closeActiveTab,
-          const SingleActivator(LogicalKeyboardKey.keyW, meta: true):
-              tabs.closeActiveTab,
+              runOutsidePortal(() => tabs.reopenClosedTab()),
+          const SingleActivator(LogicalKeyboardKey.keyW, control: true): () =>
+              runOutsidePortal(tabs.closeActiveTab),
+          const SingleActivator(LogicalKeyboardKey.keyW, meta: true): () =>
+              runOutsidePortal(tabs.closeActiveTab),
           const SingleActivator(LogicalKeyboardKey.tab, control: true): () =>
-              tabs.selectRelative(1),
+              runOutsidePortal(() => tabs.selectRelative(1)),
           const SingleActivator(
             LogicalKeyboardKey.tab,
             control: true,
             shift: true,
           ): () =>
-              tabs.selectRelative(-1),
-          // Split pane management
-          const SingleActivator(LogicalKeyboardKey.f3): tabs.cycleSplitMode,
-          const SingleActivator(LogicalKeyboardKey.backslash, control: true):
-              tabs.cycleSplitMode,
-          const SingleActivator(LogicalKeyboardKey.backslash, meta: true):
-              tabs.cycleSplitMode,
-          const SingleActivator(LogicalKeyboardKey.f6): tabs.togglePaneFocus,
-          // Tab direct selection (1-9)
+              runOutsidePortal(() => tabs.selectRelative(-1)),
+          // Split pane management (disabled in portal chooser mode)
+          const SingleActivator(LogicalKeyboardKey.f3): () =>
+              runOutsidePortal(tabs.cycleSplitMode),
+          const SingleActivator(
+            LogicalKeyboardKey.backslash,
+            control: true,
+          ): () =>
+              runOutsidePortal(tabs.cycleSplitMode),
+          const SingleActivator(LogicalKeyboardKey.backslash, meta: true): () =>
+              runOutsidePortal(tabs.cycleSplitMode),
+          const SingleActivator(LogicalKeyboardKey.f6): () =>
+              runOutsidePortal(tabs.togglePaneFocus),
+          // Tab direct selection (1-9, disabled in portal chooser mode)
           const SingleActivator(LogicalKeyboardKey.digit1, alt: true): () =>
-              tabs.selectTab(0),
+              runOutsidePortal(() => tabs.selectTab(0)),
           const SingleActivator(LogicalKeyboardKey.digit2, alt: true): () =>
-              tabs.selectTab(1),
+              runOutsidePortal(() => tabs.selectTab(1)),
           const SingleActivator(LogicalKeyboardKey.digit3, alt: true): () =>
-              tabs.selectTab(2),
+              runOutsidePortal(() => tabs.selectTab(2)),
           const SingleActivator(LogicalKeyboardKey.digit4, alt: true): () =>
-              tabs.selectTab(3),
+              runOutsidePortal(() => tabs.selectTab(3)),
           const SingleActivator(LogicalKeyboardKey.digit5, alt: true): () =>
-              tabs.selectTab(4),
+              runOutsidePortal(() => tabs.selectTab(4)),
           const SingleActivator(LogicalKeyboardKey.digit6, alt: true): () =>
-              tabs.selectTab(5),
+              runOutsidePortal(() => tabs.selectTab(5)),
           const SingleActivator(LogicalKeyboardKey.digit7, alt: true): () =>
-              tabs.selectTab(6),
+              runOutsidePortal(() => tabs.selectTab(6)),
           const SingleActivator(LogicalKeyboardKey.digit8, alt: true): () =>
-              tabs.selectTab(7),
+              runOutsidePortal(() => tabs.selectTab(7)),
           const SingleActivator(LogicalKeyboardKey.digit9, alt: true): () =>
-              tabs.selectTab(tabs.tabs.length - 1),
+              runOutsidePortal(() => tabs.selectTab(tabs.tabs.length - 1)),
           const SingleActivator(LogicalKeyboardKey.digit1, meta: true): () =>
-              tabs.selectTab(0),
+              runOutsidePortal(() => tabs.selectTab(0)),
           const SingleActivator(LogicalKeyboardKey.digit2, meta: true): () =>
-              tabs.selectTab(1),
+              runOutsidePortal(() => tabs.selectTab(1)),
           const SingleActivator(LogicalKeyboardKey.digit3, meta: true): () =>
-              tabs.selectTab(2),
+              runOutsidePortal(() => tabs.selectTab(2)),
           const SingleActivator(LogicalKeyboardKey.digit4, meta: true): () =>
-              tabs.selectTab(3),
+              runOutsidePortal(() => tabs.selectTab(3)),
           const SingleActivator(LogicalKeyboardKey.digit5, meta: true): () =>
-              tabs.selectTab(4),
+              runOutsidePortal(() => tabs.selectTab(4)),
           const SingleActivator(LogicalKeyboardKey.digit6, meta: true): () =>
-              tabs.selectTab(5),
+              runOutsidePortal(() => tabs.selectTab(5)),
           const SingleActivator(LogicalKeyboardKey.digit7, meta: true): () =>
-              tabs.selectTab(6),
+              runOutsidePortal(() => tabs.selectTab(6)),
           const SingleActivator(LogicalKeyboardKey.digit8, meta: true): () =>
-              tabs.selectTab(7),
+              runOutsidePortal(() => tabs.selectTab(7)),
           const SingleActivator(LogicalKeyboardKey.digit9, meta: true): () =>
-              tabs.selectTab(tabs.tabs.length - 1),
+              runOutsidePortal(() => tabs.selectTab(tabs.tabs.length - 1)),
         },
         child: _LayoutHost(tabs: tabs),
       ),
@@ -197,9 +212,20 @@ class _LayoutHostState extends State<_LayoutHost> {
     return Obx(() {
       final FileExplorerController focused = tabs.focusedController;
 
+      final bool portalMode =
+          Get.isRegistered<PortalPickController>() &&
+          Get.find<PortalPickController>().queue.isNotEmpty;
+
       return ExplorerScope(
         controller: focused,
         child: () {
+          if (portalMode) {
+            _clearExit();
+            return _PortalChooserBody(
+              key: ValueKey('portal:${tabs.activeTab.id}'),
+            );
+          }
+
           if (tabs.isSplit) {
             _clearExit();
             _rememberSplit();
@@ -210,8 +236,13 @@ class _LayoutHostState extends State<_LayoutHost> {
           }
 
           if (_exitMode != null && _exitFirst != null && _exitSecond != null) {
-            // Cut the exit short if a pane's tab was closed mid-glide.
+            final Duration glide = Get.isRegistered<ThemeService>()
+                ? Get.find<ThemeService>().animationDuration
+                : Duration.zero;
+            // Cut the exit short if animations are off or a pane's tab was
+            // closed mid-glide.
             final bool alive =
+                glide > Duration.zero &&
                 tabs.tabs.contains(_exitFirst) &&
                 tabs.tabs.contains(_exitSecond);
             if (alive) {
@@ -245,9 +276,10 @@ class _LayoutHostState extends State<_LayoutHost> {
 /// current controller hides it, and can be resized by dragging its right
 /// edge (double-tap the edge restores the default width).
 class _SidebarRail extends StatefulWidget {
-  const _SidebarRail({required this.controller});
+  const _SidebarRail({required this.controller, this.portalMode = false});
 
   final FileExplorerController controller;
+  final bool portalMode;
 
   @override
   State<_SidebarRail> createState() => _SidebarRailState();
@@ -282,7 +314,7 @@ class _SidebarRailState extends State<_SidebarRail> {
         child: ClipRect(
           child: Stack(
             children: [
-              AppSidebar(collapsed: !expanded),
+              AppSidebar(collapsed: !expanded, portalMode: widget.portalMode),
               if (expanded) _buildResizeHandle(theme),
             ],
           ),
@@ -318,6 +350,69 @@ class _SidebarRailState extends State<_SidebarRail> {
               color: _resizing ? context.colors.accent : Colors.transparent,
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Dedicated file-chooser dialog shell shown while a portal FileChooser
+/// request is active: replaces the app's tab bar, split controls, settings,
+/// window buttons, and disk status bar with a portal header and action footer.
+class _PortalChooserBody extends StatelessWidget {
+  const _PortalChooserBody({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final FileExplorerController controller = ExplorerScope.of(context);
+    final colors = context.colors;
+
+    return Scaffold(
+      backgroundColor: colors.windowDeep,
+      body: ClipRRect(
+        // Slightly rounded dialog shell. The old accent outline is gone, so
+        // the picker reads as a plain, quiet file chooser.
+        borderRadius: BorderRadius.circular(14),
+        child: Column(
+          children: [
+            const PortalPickHeader(),
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _SidebarRail(controller: controller, portalMode: true),
+                  VerticalDivider(
+                    width: 1,
+                    thickness: 1,
+                    color: colors.divider,
+                  ),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        return Row(
+                          children: [
+                            Expanded(
+                              child: _EntryContentArea(
+                                paneOwner: controller,
+                                portalMode: true,
+                              ),
+                            ),
+                            // The toolbar (and its preview button) is gone, so
+                            // keep the preview pinned open in portal mode.
+                            PreviewPanel(
+                              availableWidth: constraints.maxWidth,
+                              forceEnabled: true,
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const PortalPickBar(),
+          ],
         ),
       ),
     );
@@ -470,13 +565,27 @@ class _SplitLayout extends StatelessWidget {
               onDoubleTap: tabs.resetSplitRatio,
             );
 
+            final Widget secondPaneContent = _SplitPane(
+              tab: second,
+              second: true,
+              forceVertical: vertical,
+            );
+            final double exitSpan = ((totalDimension - 14.0) * (1.0 - ratio))
+                .clamp(220.0, totalDimension.clamp(220.0, double.infinity));
             final Widget secondPane = Flexible(
               flex: flex2,
-              child: _SplitPane(
-                tab: second,
-                second: true,
-                forceVertical: vertical,
-              ),
+              child: exiting
+                  ? ClipRect(
+                      child: OverflowBox(
+                        alignment: Alignment.topLeft,
+                        minWidth: vertical ? null : exitSpan,
+                        maxWidth: vertical ? null : exitSpan,
+                        minHeight: vertical ? exitSpan : null,
+                        maxHeight: vertical ? exitSpan : null,
+                        child: secondPaneContent,
+                      ),
+                    )
+                  : secondPaneContent,
             );
 
             // Small gutter so each pane's focus frame has room at the outer
@@ -590,7 +699,10 @@ class _SplitPane extends StatelessWidget {
 
           final Widget mainArea = Column(
             children: [
-              ExplorerToolbar(compact: true),
+              ExplorerToolbar(
+                key: ValueKey('toolbar:${tab.id}'),
+                compact: true,
+              ),
               Expanded(child: contentArea),
               if (!vertical)
                 PreviewBottomPanel(
@@ -707,12 +819,16 @@ class _EntryContentArea extends StatefulWidget {
     super.key,
     required this.paneOwner,
     this.second = false,
+    this.portalMode = false,
   });
 
   final FileExplorerController paneOwner;
 
   /// Whether this instance fills the second split pane.
   final bool second;
+
+  /// Whether the content area is hosted inside the portal file chooser dialog.
+  final bool portalMode;
 
   @override
   State<_EntryContentArea> createState() => _EntryContentState();
@@ -728,19 +844,17 @@ class _EntryContentState extends State<_EntryContentArea> {
     super.didUpdateWidget(oldWidget);
 
     if (oldWidget.paneOwner != widget.paneOwner) {
-      // The pane was rebound to another tab; drop any in-flight band or
-      // double-click state that belongs to the previous controller.
+      // The pane was rebound to another tab; drop any in-flight band state
+      // that belongs to the previous controller.
       _entryPressActive = false;
       _bandCandidate = false;
       _bandActive = false;
-      _pendingOpenPath = null;
       _dragRects.clear();
       _bandRect.value = null;
     }
   }
 
   bool _entryPressActive = false;
-  String? _pendingOpenPath;
 
   /// Whether the click that is currently in flight started with a selection
   /// modifier held (Ctrl/Meta/Shift), captured at pointer-down. The gesture
@@ -922,7 +1036,8 @@ class _EntryContentState extends State<_EntryContentArea> {
     );
   }
 
-  bool get _keyboardBlocked => controller.isSearching.value;
+  bool get _keyboardBlocked =>
+      controller.isSearching.value || controller.isEditingPath.value;
 
   @override
   void dispose() {
@@ -953,7 +1068,6 @@ class _EntryContentState extends State<_EntryContentArea> {
 
   void _handleBackgroundTap() {
     _notifyPaneFocus();
-    _pendingOpenPath = null;
     controller.clearSelection();
     _restoreSearchFocus();
   }
@@ -1308,6 +1422,24 @@ class _EntryContentState extends State<_EntryContentArea> {
     final List<rust.FileEntry> selected = controller.selection.toList();
     if (selected.isEmpty) return;
 
+    if (widget.portalMode && Get.isRegistered<PortalPickController>()) {
+      final PortalPickController picker = Get.find<PortalPickController>();
+      if (selected.length == 1) {
+        final rust.FileEntry entry = selected.first;
+        if (entry.isDirectory) {
+          await controller.openFile(entry);
+        } else {
+          await picker.tryConfirmWithEntry(entry);
+        }
+        return;
+      }
+      if (picker.visible?.isDirectoryMode != true &&
+          picker.visible?.multiple == true) {
+        await picker.confirm();
+      }
+      return;
+    }
+
     for (final entry in selected) {
       await controller.openFile(entry);
     }
@@ -1353,6 +1485,20 @@ class _EntryContentState extends State<_EntryContentArea> {
       return;
     }
 
+    final bool confirmTrash =
+        Get.isRegistered<ThemeService>() &&
+        Get.find<ThemeService>().confirmTrash.value;
+    if (confirmTrash) {
+      final bool confirmed = await _confirm(
+        title: 'Move to Trash?',
+        message: selected.length == 1
+            ? '"${selected.first.name}" will be moved to Trash.'
+            : '${selected.length} items will be moved to Trash.',
+        confirmLabel: 'Move to Trash',
+      );
+      if (!confirmed) return;
+    }
+
     await controller.trashEntries(selected);
   }
 
@@ -1391,7 +1537,6 @@ class _EntryContentState extends State<_EntryContentArea> {
 
   void _clearSelection() {
     if (_keyboardBlocked) return;
-    _pendingOpenPath = null;
     if (controller.selection.isNotEmpty) {
       controller.clearSelection();
       return;
@@ -1500,6 +1645,9 @@ class _EntryContentState extends State<_EntryContentArea> {
     }
 
     void openMenu(rust.FileEntry entry, Offset position) {
+      // Right-click is disabled in the portal chooser.
+      if (widget.portalMode) return;
+
       if (!controller.isSelected(entry)) {
         controller.selectOnly(entry);
       }
@@ -1596,6 +1744,7 @@ class _EntryContentState extends State<_EntryContentArea> {
   }
 
   void _handleEntryMiddleClick(rust.FileEntry entry) {
+    if (widget.portalMode) return;
     if (entry.isDirectory && Get.isRegistered<ExplorerTabsController>()) {
       Get.find<ExplorerTabsController>().addTab(path: entry.path);
     }
@@ -1622,10 +1771,20 @@ class _EntryContentState extends State<_EntryContentArea> {
     controller.selectOnly(entry);
   }
 
+  /// True while a portal Save-As request drives this pane: the list exists to
+  /// choose a destination folder, so files must not be selectable there.
+  bool get _portalSaveMode =>
+      widget.portalMode &&
+      Get.isRegistered<PortalPickController>() &&
+      Get.find<PortalPickController>().visible?.saveMode == true;
+
   void _handleEntryPress(rust.FileEntry entry) {
     _notifyPaneFocus();
     _restoreSearchFocus();
     _entryPressActive = true;
+
+    // Save-As never picks a file: only folders are navigation targets.
+    if (_portalSaveMode && entry.isFile) return;
 
     final HardwareKeyboard keyboard = HardwareKeyboard.instance;
     _pressWasModifier =
@@ -1635,32 +1794,17 @@ class _EntryContentState extends State<_EntryContentArea> {
 
     if (keyboard.isControlPressed || keyboard.isMetaPressed) {
       controller.toggleSelection(entry);
-      _pendingOpenPath = null;
       return;
     }
 
     if (keyboard.isShiftPressed) {
       controller.selectRangeTo(entry);
-      _pendingOpenPath = null;
       return;
     }
 
     if (!controller.isSelected(entry)) {
       controller.selectOnly(entry);
-      _pendingOpenPath = null;
-      _updatePortalSaveNameOnSelection(entry);
       return;
-    }
-
-    _pendingOpenPath = controller.selection.length == 1 ? entry.path : null;
-  }
-
-  void _updatePortalSaveNameOnSelection(rust.FileEntry entry) {
-    if (entry.isFile && Get.isRegistered<PortalPickController>()) {
-      final PortalPickController picker = Get.find<PortalPickController>();
-      if (picker.visible?.saveMode == true) {
-        picker.saveName.value = entry.name;
-      }
     }
   }
 
@@ -1670,16 +1814,11 @@ class _EntryContentState extends State<_EntryContentArea> {
     // releasing Ctrl mid-click and would collapse the selection.
     if (_pressWasModifier) return;
 
-    if (_pendingOpenPath == entry.path) {
-      _pendingOpenPath = null;
-      controller.openFile(entry);
-      _restoreSearchFocus();
-      return;
-    }
+    // Keep Save-As from selecting a file on click-release either.
+    if (_portalSaveMode && entry.isFile) return;
 
     if (controller.selection.length > 1) {
       controller.selectOnly(entry);
-      _pendingOpenPath = entry.path;
     }
   }
 
@@ -1704,8 +1843,10 @@ class _EntryContentState extends State<_EntryContentArea> {
   }
 
   void _handleEntryOpen(rust.FileEntry entry) {
+    // Save-As only navigates folders; a file is never a pick target there.
+    if (_portalSaveMode && entry.isFile) return;
+
     _notifyPaneFocus();
-    _pendingOpenPath = null;
     controller.selectOnly(entry);
     // In portal-picker mode a double-click acts as the dialog's confirm.
     if (Get.isRegistered<PortalPickController>()) {
