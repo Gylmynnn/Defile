@@ -14,6 +14,7 @@ class _DocumentPreviewState extends State<_DocumentPreview> {
   bool _loading = true;
   String? _error;
   int _loadId = 0;
+  int _tempSeq = 0;
 
   @override
   void initState() {
@@ -25,8 +26,9 @@ class _DocumentPreviewState extends State<_DocumentPreview> {
   void didUpdateWidget(_DocumentPreview old) {
     super.didUpdateWidget(old);
     if (old.file.path != widget.file.path) {
-      unawaited(_removeTempAfterFrame(_pdfPath));
+      final String? previous = _pdfPath;
       _load();
+      unawaited(_removeTempAfterFrame(previous));
     }
   }
 
@@ -70,7 +72,7 @@ class _DocumentPreviewState extends State<_DocumentPreview> {
       await cacheDir.create(recursive: true);
 
       final target = File(
-        '${cacheDir.path}/${widget.file.path.hashCode}_${stat.modified.millisecondsSinceEpoch}.pdf',
+        '${cacheDir.path}/${widget.file.path.hashCode}_${stat.modified.millisecondsSinceEpoch}_${++_tempSeq}.pdf',
       );
       await target.writeAsBytes(bytes, flush: true);
 
@@ -150,6 +152,7 @@ class _PdfPreviewState extends State<_PdfPreview> {
   bool _loading = true;
   bool _loadingPage = false;
   String? _error;
+  int _loadId = 0;
 
   @override
   void initState() {
@@ -164,35 +167,49 @@ class _PdfPreviewState extends State<_PdfPreview> {
     super.didUpdateWidget(old);
     if (old.file.path != widget.file.path ||
         old.resolvedPath != widget.resolvedPath) {
+      _loadId++;
+      _pageCount = null;
       _currentPage = 0;
       _pageImage = null;
+      _loadingPage = false;
+      _error = null;
       _load();
     }
   }
 
+  @override
+  void dispose() {
+    _loadId++;
+    super.dispose();
+  }
+
   Future<void> _load() async {
+    final int loadId = ++_loadId;
     setState(() {
       _loading = true;
+      _loadingPage = false;
       _error = null;
     });
 
     try {
       final count = await pdf.getPdfPageCount(path: _path);
 
-      if (!mounted) return;
+      if (!mounted || loadId != _loadId) return;
       setState(() => _pageCount = count);
 
-      await _renderPage(0);
+      await _renderPage(0, loadId: loadId);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || loadId != _loadId) return;
       setState(() {
         _loading = false;
+        _loadingPage = false;
         _error = 'Failed to load PDF: $e';
       });
     }
   }
 
-  Future<void> _renderPage(int pageIndex) async {
+  Future<void> _renderPage(int pageIndex, {int? loadId}) async {
+    final int activeLoadId = loadId ?? _loadId;
     setState(() => _loadingPage = true);
 
     try {
@@ -202,7 +219,7 @@ class _PdfPreviewState extends State<_PdfPreview> {
         width: 600, // Balanced quality and lightweight memory footprint
       );
 
-      if (!mounted) return;
+      if (!mounted || activeLoadId != _loadId) return;
 
       setState(() {
         _currentPage = pageIndex;
@@ -211,7 +228,7 @@ class _PdfPreviewState extends State<_PdfPreview> {
         _loadingPage = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || activeLoadId != _loadId) return;
       setState(() {
         _loading = false;
         _loadingPage = false;

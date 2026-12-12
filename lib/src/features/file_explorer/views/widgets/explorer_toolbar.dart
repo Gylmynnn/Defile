@@ -45,6 +45,13 @@ class _ExplorerToolbarState extends State<ExplorerToolbar> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final String currentQuery = controller.searchQuery.value;
+    if (_searchController.text != currentQuery) {
+      _searchController.text = currentQuery;
+      _searchController.selection = TextSelection.collapsed(
+        offset: currentQuery.length,
+      );
+    }
     _querySync?.dispose();
     _querySync = ever<String>(controller.searchQuery, (value) {
       if (_searchController.text == value) return;
@@ -171,8 +178,9 @@ class _ExplorerToolbarState extends State<ExplorerToolbar> {
               onTap: compact
                   ? () => controller.panePreviewEnabled.value =
                         !controller.panePreviewEnabled.value
-                  : () => themeService.previewEnabled.value =
-                        !themeService.previewEnabled.value,
+                  : () => themeService.setPreviewEnabled(
+                      !themeService.previewEnabled.value,
+                    ),
             );
           }),
           if (!widget.compact)

@@ -31,6 +31,7 @@ class PreviewPanel extends StatefulWidget {
     super.key,
     required this.availableWidth,
     this.enabledOverride,
+    this.forceEnabled = false,
   });
 
   final double availableWidth;
@@ -38,6 +39,10 @@ class PreviewPanel extends StatefulWidget {
   /// When given, the panel obeys this per-pane flag instead of the global
   /// ThemeService preview toggle (split view).
   final RxBool? enabledOverride;
+
+  /// Forces the panel open regardless of the saved toggle. Used by the portal
+  /// file chooser, which drops the toolbar (and its preview button).
+  final bool forceEnabled;
 
   @override
   State<PreviewPanel> createState() => _PreviewPanelState();
@@ -60,7 +65,8 @@ class _PreviewPanelState extends State<PreviewPanel> {
     return Obx(() {
       final bool paneMode = widget.enabledOverride != null;
       final bool enabled =
-          widget.enabledOverride?.value ?? themeService.previewEnabled.value;
+          widget.forceEnabled ||
+          (widget.enabledOverride?.value ?? themeService.previewEnabled.value);
       final double minMainWidth = controller.isSearching.value
           ? _minMainWidthSearching
           : _minMainWidth;
