@@ -15,6 +15,7 @@ import '../../../../theme/app_theme.dart';
 import '../../services/theme_service.dart';
 import '../../utils/file_types.dart';
 import '../../utils/formatters.dart';
+import 'cover_thumbnail.dart';
 import 'entry_glyphs.dart';
 import 'entry_transition.dart';
 import 'hover_region.dart';
@@ -562,17 +563,11 @@ class EntryColumnsView extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(
-          child: RepaintBoundary(child: _buildParentColumn(context)),
-        ),
+        Expanded(child: RepaintBoundary(child: _buildParentColumn(context))),
         _divider(context),
-        Expanded(
-          child: RepaintBoundary(child: _buildCurrentColumn(context)),
-        ),
+        Expanded(child: RepaintBoundary(child: _buildCurrentColumn(context))),
         _divider(context),
-        Expanded(
-          child: RepaintBoundary(child: _buildPreviewColumn(context)),
-        ),
+        Expanded(child: RepaintBoundary(child: _buildPreviewColumn(context))),
       ],
     );
   }
@@ -589,10 +584,8 @@ class EntryColumnsView extends StatelessWidget {
     if (entry.isDirectory) onNavigate(entry);
   }
 
-  Widget _divider(BuildContext context) => Container(
-    width: 1,
-    color: context.colors.divider,
-  );
+  Widget _divider(BuildContext context) =>
+      Container(width: 1, color: context.colors.divider);
 
   Widget _buildParentColumn(BuildContext context) {
     return Obx(() {
@@ -823,10 +816,7 @@ class _ColumnRevealState extends State<_ColumnReveal>
 
   @override
   Widget build(BuildContext context) {
-    return FadeTransition(
-      opacity: _opacity,
-      child: widget.child,
-    );
+    return FadeTransition(opacity: _opacity, child: widget.child);
   }
 }
 
@@ -862,10 +852,7 @@ class _ColumnPlaceholder extends StatelessWidget {
             Text(
               label,
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 11.5,
-                color: context.colors.textFaint,
-              ),
+              style: TextStyle(fontSize: 11.5, color: context.colors.textFaint),
             ),
           ],
         ),
@@ -1360,6 +1347,20 @@ class _EntryGlyph extends StatelessWidget {
       );
     }
 
+    if (entry.isFile && isAudioFile(entry.name)) {
+      return CoverThumbnail(
+        path: entry.path,
+        revision: entry.modifiedSeconds.toString(),
+        width: 58,
+        height: 58,
+        fallback: ThemedIcon(
+          iconNames: themedIconNamesFor(name: entry.name, isDirectory: false),
+          size: 50,
+          fallback: FileGlyph(name: entry.name),
+        ),
+      );
+    }
+
     if (entry.isDirectory) {
       return ThemedIcon(
         iconNames: themedIconNamesFor(name: entry.name, isDirectory: true),
@@ -1404,6 +1405,23 @@ class _EntryMiniIcon extends StatelessWidget {
           width: 15,
           height: 15,
           fallback: Icon(Icons.description_outlined, size: 15, color: color),
+        ),
+      );
+    }
+
+    if (isAudioFile(entry.name)) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: CoverThumbnail(
+          path: entry.path,
+          revision: entry.modifiedSeconds.toString(),
+          width: 15,
+          height: 15,
+          fallback: ThemedIcon(
+            iconNames: themedIconNamesFor(name: entry.name, isDirectory: false),
+            size: 15,
+            fallback: Icon(Icons.description_outlined, size: 15, color: color),
+          ),
         ),
       );
     }
