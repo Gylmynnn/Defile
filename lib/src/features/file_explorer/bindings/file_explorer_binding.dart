@@ -9,10 +9,8 @@ import 'package:defile/src/features/file_explorer/services/window_controls_servi
 import 'package:get/get.dart';
 
 class FileExplorerBinding extends Bindings {
-  FileExplorerBinding({this.autoMountDrives = true});
+  new({this.autoMountDrives = true});
 
-  /// False for the hidden portal-backend process, which may list drives but
-  /// must never mount devices behind the user's back.
   final bool autoMountDrives;
 
   @override
@@ -38,9 +36,7 @@ class FileExplorerBinding extends Bindings {
     }
 
     if (!Get.isRegistered<DriveService>()) {
-      Get.put<DriveService>(
-        DriveService(autoMountAllowed: autoMountDrives),
-      );
+      Get.put<DriveService>(DriveService(autoMountAllowed: autoMountDrives));
     }
 
     Get.lazyPut<FileSystemService>(() => FileSystemService());

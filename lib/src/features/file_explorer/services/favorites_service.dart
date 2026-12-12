@@ -4,14 +4,8 @@ import 'package:defile/src/rust/api/system.dart' as rust_system;
 import 'package:get/get.dart';
 import 'package:path/path.dart' as p;
 
-/// App-wide list of pinned directories shown at the top of the sidebar.
-///
-/// Stored through the existing view-settings store (one file per key under
-/// `~/.config/defile`), so no extra Rust API is needed. The list is shared by
-/// every tab and survives restarts.
 class FavoritesService extends GetxService {
   static const String _settingKey = 'favorites';
-
   final RxList<String> paths = <String>[].obs;
 
   @override
@@ -33,10 +27,8 @@ class FavoritesService extends GetxService {
         final String path = _normalize(value);
         if (path.isNotEmpty) loaded.add(path);
       }
-
       paths.assignAll(loaded);
     } catch (_) {
-      // Corrupt or unavailable store: start with an empty list.
     }
   }
 
@@ -50,8 +42,6 @@ class FavoritesService extends GetxService {
     await _persist();
   }
 
-  /// Adds every path that is not pinned yet and persists once. Returns the
-  /// paths that were actually added.
   Future<List<String>> addAll(Iterable<String> values) async {
     final List<String> added = <String>[];
 
@@ -71,7 +61,6 @@ class FavoritesService extends GetxService {
     await _persist();
   }
 
-  /// Pins the path when missing, unpins it otherwise. Returns the new state.
   Future<bool> toggle(String path) async {
     if (contains(path)) {
       await remove(path);
@@ -89,7 +78,6 @@ class FavoritesService extends GetxService {
         value: paths.isEmpty ? '' : jsonEncode(paths.toList()),
       );
     } catch (_) {
-      // Keep the in-memory list even when the settings file is unavailable.
     }
   }
 

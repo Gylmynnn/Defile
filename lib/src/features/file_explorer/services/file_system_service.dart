@@ -31,10 +31,20 @@ class FileSystemService {
 
   /// Empty files are plain IO — no dedicated Rust entry needed.
   Future<String> createFile(String parentPath, String fileName) async {
-    final File file = File(p.join(parentPath, fileName));
-    if (file.existsSync()) {
+    final String name = fileName.trim();
+    if (name.isEmpty ||
+        name == '.' ||
+        name == '..' ||
+        name.contains('/') ||
+        name.contains('\\')) {
+      throw ArgumentError('Invalid file name');
+    }
+    final String path = p.join(parentPath, name);
+    if (FileSystemEntity.typeSync(path, followLinks: false) !=
+        FileSystemEntityType.notFound) {
       throw StateError('a file with that name already exists');
     }
+    final File file = File(path);
     await file.create();
     return file.path;
   }
