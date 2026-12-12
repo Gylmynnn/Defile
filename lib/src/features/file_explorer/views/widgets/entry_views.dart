@@ -797,6 +797,10 @@ class _ColumnRevealState extends State<_ColumnReveal>
     duration: _columnsAnimationDuration,
     value: 1,
   );
+  late final CurvedAnimation _opacity = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeOutCubic,
+  );
 
   @override
   void didUpdateWidget(covariant _ColumnReveal oldWidget) {
@@ -812,6 +816,7 @@ class _ColumnRevealState extends State<_ColumnReveal>
 
   @override
   void dispose() {
+    _opacity.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -819,10 +824,7 @@ class _ColumnRevealState extends State<_ColumnReveal>
   @override
   Widget build(BuildContext context) {
     return FadeTransition(
-      opacity: CurvedAnimation(
-        parent: _controller,
-        curve: Curves.easeOutCubic,
-      ),
+      opacity: _opacity,
       child: widget.child,
     );
   }

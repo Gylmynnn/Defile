@@ -157,6 +157,11 @@ class _ContextMenuOverlayState extends State<_ContextMenuOverlay>
     vsync: this,
     duration: widget.duration,
   );
+  late final CurvedAnimation _curved = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeInCubic,
+  );
   bool _closing = false;
 
   double _submenuOffset = 0;
@@ -176,6 +181,7 @@ class _ContextMenuOverlayState extends State<_ContextMenuOverlay>
   @override
   void dispose() {
     _submenuHideTimer?.cancel();
+    _curved.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -240,11 +246,7 @@ class _ContextMenuOverlayState extends State<_ContextMenuOverlay>
         .clamp(edgePadding, screenSize.height - flyoutHeight - edgePadding)
         .clamp(0, screenSize.height);
 
-    final Animation<double> curved = CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeOutCubic,
-      reverseCurve: Curves.easeInCubic,
-    );
+    final Animation<double> curved = _curved;
     final Widget Function(VoidCallback)? submenu = _submenuBuilder;
 
     return Stack(

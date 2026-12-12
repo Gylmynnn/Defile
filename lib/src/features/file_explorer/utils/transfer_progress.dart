@@ -19,6 +19,7 @@ class TransferProgress {
   final ValueNotifier<bool> cancelled = ValueNotifier<bool>(false);
 
   OverlayEntry? _entry;
+  bool _closed = false;
 
   void advance() => completed.value += 1;
 
@@ -31,8 +32,14 @@ class TransferProgress {
   bool get isCancelled => cancelled.value;
 
   void close() {
+    if (_closed) return;
+    _closed = true;
     _entry?.remove();
     _entry = null;
+    completed.dispose();
+    fraction.dispose();
+    detail.dispose();
+    cancelled.dispose();
   }
 }
 

@@ -105,7 +105,11 @@ class _OpenWithSubmenuState extends State<OpenWithSubmenu> {
           name: app.name,
           active: _hoveredApp == app,
           onHoverChanged: (hovered) {
-            setState(() => _hoveredApp = hovered ? app : null);
+            if (hovered) {
+              setState(() => _hoveredApp = app);
+            } else if (_hoveredApp == app) {
+              setState(() => _hoveredApp = null);
+            }
           },
           onTap: () => _open(app),
         );

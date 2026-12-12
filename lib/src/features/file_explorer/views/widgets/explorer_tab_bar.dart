@@ -173,7 +173,9 @@ class _ExplorerTabBarState extends State<ExplorerTabBar> {
     final double localX = object.globalToLocal(globalPosition).dx;
 
     return localX <
-        _tabs.tabs.length * ExplorerTabBar.tabWidth - _scrollController.offset;
+        3 +
+            _tabs.tabs.length * (ExplorerTabBar.tabWidth + 2) -
+            _scrollController.offset;
   }
 
   void _showTabContextMenu(BuildContext context, int index, Offset position) {
