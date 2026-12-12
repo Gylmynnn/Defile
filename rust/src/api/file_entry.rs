@@ -2,7 +2,7 @@ use std::{
     fs,
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
     time::{Duration, Instant, UNIX_EPOCH},
 };
 
@@ -58,6 +58,72 @@ impl From<io::Error> for FileOperationError {
     fn from(error: io::Error) -> Self {
         Self::Io(error.to_string())
     }
+}
+
+fn path_exists_no_follow(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok()
+}
+
+fn is_cross_device_error(error: &io::Error) -> bool {
+    #[cfg(unix)]
+    {
+        return error.raw_os_error() == Some(18);
+    }
+    #[cfg(windows)]
+    {
+        return error.raw_os_error() == Some(17);
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = error;
+        false
+    }
+}
+
+pub(crate) fn move_path_with_fallback(source: &Path, destination: &Path) -> io::Result<()> {
+    match fs::rename(source, destination) {
+        Ok(()) => Ok(()),
+        Err(error) if is_cross_device_error(&error) => {
+            copy_for_move_recursive(source, destination).inspect_err(|_| {
+                let _ = remove_existing(destination);
+            })?;
+            remove_existing(source).map_err(|e| match e {
+                FileOperationError::Io(msg) => io::Error::other(msg),
+                other => io::Error::other(format!("{other:?}")),
+            })
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn copy_for_move_recursive(source: &Path, destination: &Path) -> io::Result<()> {
+    let metadata = fs::symlink_metadata(source)?;
+    if metadata.file_type().is_symlink() {
+        #[cfg(unix)]
+        {
+            let target = fs::read_link(source)?;
+            return std::os::unix::fs::symlink(target, destination);
+        }
+        #[cfg(not(unix))]
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "Cannot move symlink across devices",
+            ));
+        }
+    }
+    if metadata.is_dir() {
+        fs::create_dir(destination)?;
+        for entry in fs::read_dir(source)? {
+            let entry = entry?;
+            copy_for_move_recursive(&entry.path(), &destination.join(entry.file_name()))?;
+        }
+        let _ = fs::set_permissions(destination, metadata.permissions());
+        return Ok(());
+    }
+    fs::copy(source, destination)?;
+    let _ = fs::set_permissions(destination, metadata.permissions());
+    Ok(())
 }
 
 fn remove_existing(path: &Path) -> Result<(), FileOperationError> {
@@ -283,7 +349,7 @@ fn copy_entry_impl(
         ));
     }
 
-    if destination.exists() {
+    if path_exists_no_follow(&destination) {
         if !overwrite {
             return Err(FileOperationError::DestinationExists(
                 destination.display().to_string(),
@@ -356,7 +422,7 @@ pub fn move_entry(
         ));
     }
 
-    if destination.exists() {
+    if path_exists_no_follow(&destination) {
         if !overwrite {
             return Err(FileOperationError::DestinationExists(
                 destination.display().to_string(),
@@ -366,7 +432,7 @@ pub fn move_entry(
         remove_existing(&destination)?;
     }
 
-    fs::rename(&source, &destination)?;
+    move_path_with_fallback(&source, &destination)?;
 
     Ok(())
 }
@@ -416,7 +482,7 @@ pub fn rename_entry(
 ) -> Result<std::string::String, std::string::String> {
     let source = Path::new(&source_path);
 
-    if !source.exists() {
+    if !path_exists_no_follow(source) {
         return Err(format!("File or folder not found: {source_path}"));
     }
 
@@ -438,7 +504,7 @@ pub fn rename_entry(
         return Ok(destination.to_string_lossy().into_owned());
     }
 
-    if destination.exists() {
+    if path_exists_no_follow(&destination) {
         return Err(format!("Name '{}' is already in use", name));
     }
 
@@ -528,14 +594,13 @@ pub fn open_file(path: String) -> Result<(), String> {
         return Err(format!("Path is not a file: {path}"));
     }
 
-    let status = Command::new("xdg-open")
+    Command::new("xdg-open")
         .arg(file_path)
-        .status()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
         .map_err(|error| format!("Failed to run xdg-open: {error}"))?;
-
-    if !status.success() {
-        return Err(format!("xdg-open failed to open file: {path}"));
-    }
 
     Ok(())
 }
@@ -679,6 +744,25 @@ mod tests {
 
         assert!(matches!(result, Err(FileOperationError::InvalidPath(_))));
         assert_eq!(fs::read_to_string(&source).unwrap(), "keep me");
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn broken_symlink_can_be_renamed_and_blocks_collision() {
+        let dir = workspace("broken_symlink");
+        let broken = dir.join("dangling");
+        std::os::unix::fs::symlink(dir.join("missing_target"), &broken).unwrap();
+
+        let renamed = rename_entry(path_string(&broken), "renamed_link".to_string()).unwrap();
+        assert_eq!(Path::new(&renamed).file_name().unwrap(), "renamed_link");
+        assert!(path_exists_no_follow(Path::new(&renamed)));
+
+        let regular = dir.join("real.txt");
+        fs::write(&regular, "data").unwrap();
+        let conflict = rename_entry(path_string(&regular), "renamed_link".to_string());
+        assert!(conflict.is_err());
 
         fs::remove_dir_all(&dir).ok();
     }

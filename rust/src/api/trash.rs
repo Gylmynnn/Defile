@@ -5,6 +5,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use crate::api::file_entry::move_path_with_fallback;
 use crate::api::paths::{home_dir, trash_dir, trash_root};
 
 pub(crate) fn move_to_trash(
@@ -36,7 +37,7 @@ pub(crate) fn move_to_trash(
         fs::create_dir_all(&trash).map_err(|error| format!("Failed to set up Trash: {error}"))?;
 
         let destination = unique_destination(&trash, &name);
-        fs::rename(&source, &destination)
+        move_path_with_fallback(&source, &destination)
             .map_err(|error| format!("Failed to move to Trash: {error}"))?;
 
         return Ok(destination.to_string_lossy().into_owned());
@@ -54,7 +55,7 @@ pub(crate) fn move_to_trash(
             .map_err(|error| format!("Failed to set up Trash: {error}"))?;
 
         let destination = unique_destination(&files_dir, &name);
-        fs::rename(&source, &destination)
+        move_path_with_fallback(&source, &destination)
             .map_err(|error| format!("Failed to move to Trash: {error}"))?;
 
         let info_name = destination
@@ -64,11 +65,15 @@ pub(crate) fn move_to_trash(
 
         let contents = format!(
             "[Trash Info]\nPath={}\nDeletionDate={}\n",
-            source.display(),
+            percent_encode_path(&source.to_string_lossy()),
             deletion_timestamp()
         );
 
-        let _ = fs::write(info_dir.join(format!("{info_name}.trashinfo")), contents);
+        let info_path = info_dir.join(format!("{info_name}.trashinfo"));
+        if let Err(error) = fs::write(&info_path, contents) {
+            let _ = move_path_with_fallback(&destination, &source);
+            return Err(format!("Failed to write Trash metadata: {error}"));
+        }
 
         return Ok(destination.to_string_lossy().into_owned());
     }
@@ -137,7 +142,7 @@ pub(crate) fn restore_from_trash(
 
         let destination = unique_destination(&target_dir, &target_name);
 
-        fs::rename(&source, &destination)
+        move_path_with_fallback(&source, &destination)
             .map_err(|error| format!("Failed to restore: {error}"))?;
 
         let _ = fs::remove_file(&info_path);
@@ -165,6 +170,22 @@ fn parse_original_path(info_path: &Path) -> Option<PathBuf> {
     }
 
     None
+}
+
+fn percent_encode_path(value: &str) -> std::string::String {
+    let mut encoded = std::string::String::with_capacity(value.len());
+    for byte in value.as_bytes() {
+        let keep = matches!(
+            byte,
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/'
+        );
+        if keep {
+            encoded.push(*byte as char);
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
 }
 
 fn percent_decode(value: &str) -> std::string::String {
@@ -266,7 +287,7 @@ fn unique_destination(directory: &Path, name: &Path) -> PathBuf {
         .unwrap_or_else(|| OsString::from("item"));
 
     let candidate = directory.join(&file_name);
-    if !candidate.exists() {
+    if fs::symlink_metadata(&candidate).is_err() {
         return candidate;
     }
 
@@ -286,7 +307,7 @@ fn unique_destination(directory: &Path, name: &Path) -> PathBuf {
         };
 
         let candidate = directory.join(next);
-        if !candidate.exists() {
+        if fs::symlink_metadata(&candidate).is_err() {
             return candidate;
         }
     }
@@ -547,5 +568,8 @@ mod tests {
         assert_eq!(percent_decode("%2Ftmp%2Ffile"), "/tmp/file");
         // A dangling percent sign is left untouched.
         assert_eq!(percent_decode("/tmp/100%"), "/tmp/100%");
+
+        let tricky = "/tmp/100% my file?.txt";
+        assert_eq!(percent_decode(&percent_encode_path(tricky)), tricky);
     }
 }

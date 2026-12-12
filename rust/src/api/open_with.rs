@@ -115,16 +115,15 @@ pub(crate) fn open_with(
 }
 
 fn gio_launch(path: &str, desktop_file: &str) -> Result<(), std::string::String> {
-    let status = std::process::Command::new("gio")
+    std::process::Command::new("gio")
         .args(["launch", desktop_file, path])
-        .status()
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
         .map_err(|error| format!("Failed to run gio: {error}"))?;
 
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("Failed to open with {desktop_file}"))
-    }
+    Ok(())
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]

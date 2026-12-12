@@ -4,7 +4,7 @@ use std::process::Command;
 pub fn get_pdf_page_count(path: String) -> Result<i32, String> {
     // Prefer pdfinfo when available: only inspects the PDF trailer/xref dictionary
     // using negligible memory (<2MB) rather than loading the whole document into the Rust heap.
-    if let Ok(output) = Command::new("pdfinfo").arg(&path).output() {
+    if let Ok(output) = Command::new("pdfinfo").arg("--").arg(&path).output() {
         if output.status.success() {
             let stdout = String::from_utf8_lossy(&output.stdout);
             for line in stdout.lines() {
@@ -22,6 +22,10 @@ pub fn get_pdf_page_count(path: String) -> Result<i32, String> {
 }
 
 pub fn render_pdf_page(path: String, page_index: i32, width: i32) -> Result<Vec<u8>, String> {
+    if page_index < 0 {
+        return Err("Invalid PDF page index".to_string());
+    }
+    let width = width.max(16);
     // ponytail: use pdftoppm (poppler-utils), replace with pure Rust when available
     let output = Command::new("pdftoppm")
         .arg("-png")
@@ -32,6 +36,7 @@ pub fn render_pdf_page(path: String, page_index: i32, width: i32) -> Result<Vec<
         .arg((page_index + 1).to_string())
         .arg("-scale-to")
         .arg(width.to_string())
+        .arg("--")
         .arg(&path)
         .output()
         .map_err(|e| format!("Failed to execute pdftoppm: {}", e))?;

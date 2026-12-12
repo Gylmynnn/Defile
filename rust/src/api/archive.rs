@@ -206,12 +206,17 @@ fn compress_entries_impl(
 
     let lower = destination.to_lowercase();
 
-    if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
-        write_tar(paths, &destination_path, true, &mut tracker)?;
+    let result = if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
+        write_tar(paths, &destination_path, true, &mut tracker)
     } else if lower.ends_with(".tar") {
-        write_tar(paths, &destination_path, false, &mut tracker)?;
+        write_tar(paths, &destination_path, false, &mut tracker)
     } else {
-        write_zip(paths, &destination_path, &mut tracker)?;
+        write_zip(paths, &destination_path, &mut tracker)
+    };
+
+    if let Err(error) = result {
+        let _ = fs::remove_file(&destination_path);
+        return Err(error);
     }
 
     tracker.emit(true, true);
@@ -343,8 +348,15 @@ fn append_tar_tree(
         return Ok(());
     }
 
-    let meta = fs::metadata(source)
-        .map_err(|error| format!("Failed to add {archive_name}: {error}"))?;
+    let meta = match fs::metadata(source) {
+        Ok(meta) => meta,
+        Err(_) if fs::symlink_metadata(source).is_ok_and(|m| m.file_type().is_symlink()) => {
+            // Skip broken symlinks instead of aborting the whole archive.
+            tracker.complete_item();
+            return Ok(());
+        }
+        Err(error) => return Err(format!("Failed to add {archive_name}: {error}")),
+    };
     let file =
         fs::File::open(source).map_err(|error| format!("Failed to add {archive_name}: {error}"))?;
     let mut header = tar::Header::new_gnu();
@@ -604,7 +616,7 @@ fn extract_archive_impl(
     let result = extract_with_format(&source, &destination, format, on_progress);
 
     if result.is_err() && !destination_existed {
-        let _ = fs::remove_dir(&destination);
+        let _ = fs::remove_dir_all(&destination);
     }
 
     result
@@ -1316,6 +1328,7 @@ fn run_system_tool(
         SystemTool::Unzip => run_simple_command(
             Command::new("unzip")
                 .args(["-o", "-q", "-P", ""])
+                .arg("--")
                 .arg(source)
                 .arg("-d")
                 .arg(destination)
@@ -1509,12 +1522,18 @@ fn add_path<W: Write + Seek>(
         return Ok(());
     }
 
+    let file = match fs::File::open(source) {
+        Ok(file) => file,
+        Err(_) if fs::symlink_metadata(source).is_ok_and(|m| m.file_type().is_symlink()) => {
+            tracker.complete_item();
+            return Ok(());
+        }
+        Err(error) => return Err(format!("Failed to add {name}: {error}")),
+    };
+
     writer
         .start_file(name.to_string(), options)
         .map_err(|error| format!("Failed to add {name}: {error}"))?;
-
-    let file =
-        fs::File::open(source).map_err(|error| format!("Failed to add {name}: {error}"))?;
     let mut reader = ProgressRead::new(file, tracker);
 
     std::io::copy(&mut reader, writer)
