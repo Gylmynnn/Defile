@@ -102,7 +102,7 @@ extension ExplorerColumns on FileExplorerController {
   /// within the debounce window collapse into a single refresh, and a move
   /// that returns to the already-previewed folder does nothing at all.
   void scheduleColumnPreview() {
-    if (viewMode.value != ExplorerViewMode.columns) return;
+    if (!isColumnsLayout) return;
 
     _columnPreviewDebounce?.cancel();
     _columnPreviewDebounce = Timer(
@@ -130,9 +130,11 @@ extension ExplorerColumns on FileExplorerController {
     if (!reload) {
       if (_columnParentShownPath == parent) {
         final _ColumnListing? listing = _columnListings[parent];
-        if (listing == null || _matchesFilters(listing)) return;
-        columnParentEntries.assignAll(_derive(listing));
-        return;
+        if (listing != null) {
+          if (_matchesFilters(listing)) return;
+          columnParentEntries.assignAll(_derive(listing));
+          return;
+        }
       }
 
       // The new parent is usually the folder we just left, which
@@ -202,9 +204,11 @@ extension ExplorerColumns on FileExplorerController {
     // resolve from the cache without a filesystem read.
     if (!reload && _columnPreviewShownPath == path) {
       final _ColumnListing? listing = _columnListings[path];
-      if (listing == null || _matchesFilters(listing)) return;
-      columnPreviewEntries.assignAll(_derive(listing));
-      return;
+      if (listing != null) {
+        if (_matchesFilters(listing)) return;
+        columnPreviewEntries.assignAll(_derive(listing));
+        return;
+      }
     }
 
     final int generation = ++_columnPreviewGeneration;

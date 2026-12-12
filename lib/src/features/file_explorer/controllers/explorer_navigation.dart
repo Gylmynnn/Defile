@@ -113,6 +113,7 @@ extension ExplorerNavigation on FileExplorerController {
   }
 
   List<String> get breadcrumbs {
+    if (currentPath.value.isEmpty) return const <String>[];
     final String normalized = p.normalize(currentPath.value);
 
     if (_breadcrumbsCache != null && _breadcrumbsKey == normalized) {
@@ -146,11 +147,15 @@ extension ExplorerNavigation on FileExplorerController {
   /// side-pane listings dropped, so ordinary browsing keeps thumbnails warm
   /// and the Miller-columns cache reusable.
   Future<void> loadDirectory(String path, {bool force = false}) async {
+    final int generation = ++_directoryLoadGeneration;
     isLoading.value = true;
     errorMessage.value = null;
     location.value = ExplorerLocation.directory;
     clearSelection();
     previewFile.value = null;
+    if (path != currentPath.value || force) {
+      resetPathSearch();
+    }
     if (force) {
       PaintingBinding.instance.imageCache.clear();
       PaintingBinding.instance.imageCache.clearLiveImages();
@@ -167,6 +172,7 @@ extension ExplorerNavigation on FileExplorerController {
 
       final List<rust.FileEntry> result =
           cached?.raw ?? await fileSystemService.listDirectory(path);
+      if (generation != _directoryLoadGeneration) return;
 
       entries.assignAll(result);
       currentPath.value = path;
@@ -176,9 +182,12 @@ extension ExplorerNavigation on FileExplorerController {
       _refreshDiskUsage(path);
       unawaited(refreshColumns(reload: force));
     } catch (error) {
+      if (generation != _directoryLoadGeneration) return;
       errorMessage.value = error.toString();
     } finally {
-      isLoading.value = false;
+      if (generation == _directoryLoadGeneration) {
+        isLoading.value = false;
+      }
     }
   }
 
@@ -218,10 +227,12 @@ extension ExplorerNavigation on FileExplorerController {
   }
 
   Future<void> _loadRecentEntries() async {
+    final int generation = ++_directoryLoadGeneration;
     isLoading.value = true;
     errorMessage.value = null;
     clearSelection();
     previewFile.value = null;
+    resetPathSearch();
     PaintingBinding.instance.imageCache.clear();
     PaintingBinding.instance.imageCache.clearLiveImages();
 
@@ -230,11 +241,15 @@ extension ExplorerNavigation on FileExplorerController {
         root: homePath.value,
         limit: 100,
       );
+      if (generation != _directoryLoadGeneration) return;
       entries.assignAll(result);
     } catch (error) {
+      if (generation != _directoryLoadGeneration) return;
       errorMessage.value = error.toString();
     } finally {
-      isLoading.value = false;
+      if (generation == _directoryLoadGeneration) {
+        isLoading.value = false;
+      }
     }
   }
 
@@ -259,11 +274,11 @@ extension ExplorerNavigation on FileExplorerController {
     }
 
     try {
-      await fileSystemService.listDirectory(trashPath);
-    } catch (_) {
-      showAppToast(title: 'Trash', message: 'Trash folder is empty.');
-      return;
-    }
+      final io.Directory dir = io.Directory(trashPath);
+      if (!dir.existsSync()) {
+        await dir.create(recursive: true);
+      }
+    } catch (_) {}
 
     await navigateTo(trashPath);
   }

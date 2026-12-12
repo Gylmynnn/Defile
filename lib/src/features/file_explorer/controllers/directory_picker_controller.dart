@@ -22,6 +22,7 @@ class DirectoryPickerController extends GetxController {
   final RxList<rust_system.Place> places = <rust_system.Place>[].obs;
 
   int _placesGeneration = 0;
+  int _loadGeneration = 0;
 
   Future<void> initialize(String initialPath) async {
     currentPath.value = initialPath;
@@ -30,17 +31,22 @@ class DirectoryPickerController extends GetxController {
   }
 
   Future<void> loadDirectories() async {
+    final int generation = ++_loadGeneration;
     isLoading.value = true;
     errorMessage.value = null;
     try {
       final entries = await fileSystemService.listDirectory(currentPath.value);
+      if (generation != _loadGeneration) return;
 
       directories.assignAll(entries.where((entry) => entry.isDirectory));
     } catch (error) {
+      if (generation != _loadGeneration) return;
       directories.clear();
       errorMessage.value = error.toString();
     } finally {
-      isLoading.value = false;
+      if (generation == _loadGeneration) {
+        isLoading.value = false;
+      }
     }
   }
 

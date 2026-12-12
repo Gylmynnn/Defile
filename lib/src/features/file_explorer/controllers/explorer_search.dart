@@ -89,12 +89,14 @@ extension ExplorerPathSearch on FileExplorerController {
     final int baseRevision = _entriesRevision;
     final String basePath = currentPath.value;
 
+    final bool includeHidden = showHidden.value;
     List<rust.FileEntry> level = entries;
     for (int depth = 0; depth < plan.ancestors.length; depth++) {
       final String pattern = plan.ancestors[depth];
       final List<rust.FileEntry> matched = <rust.FileEntry>[];
 
       for (final entry in level) {
+        if (!includeHidden && entry.name.startsWith('.')) continue;
         if (entry.isDirectory && entry.name.toLowerCase().contains(pattern)) {
           matched.add(entry);
           if (matched.length >= FileExplorerController._pathSearchMaxExpand) {
@@ -117,6 +119,7 @@ extension ExplorerPathSearch on FileExplorerController {
         final List<rust.FileEntry> results = <rust.FileEntry>[];
         for (final children in childLists) {
           for (final entry in children) {
+            if (!includeHidden && entry.name.startsWith('.')) continue;
             if (plan.pattern.isEmpty ||
                 entry.name.toLowerCase().contains(plan.pattern)) {
               results.add(entry);
