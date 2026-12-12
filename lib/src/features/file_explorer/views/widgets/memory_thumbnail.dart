@@ -4,61 +4,60 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../theme/app_theme.dart';
-import '../../utils/album_art.dart';
 
-/// Renders an audio file's embedded album art in the same rounded box used by
-/// [ImageThumbnail]. It falls back to [fallback] while the tag is being read
-/// and when the file carries no picture, so list scrolling stays instant.
-class CoverThumbnail extends StatefulWidget {
-  const CoverThumbnail({
+/// Renders in-memory image bytes — album art, a video's first frame, ... — in
+/// the same rounded box as `ImageThumbnail`. While [load] is pending, or when
+/// it resolves to null, [fallback] is shown so lists stay instant.
+class MemoryThumbnail extends StatefulWidget {
+  const MemoryThumbnail({
     super.key,
-    required this.path,
-    required this.revision,
+    required this.load,
+    required this.cacheKey,
     required this.width,
     required this.height,
     required this.fallback,
     this.fit = BoxFit.cover,
   });
 
-  final String path;
+  final Future<Uint8List?> Function() load;
 
-  /// Cache-busting fragment, normally the file's modified time.
-  final String revision;
+  /// Identity of [load]'s input (normally path + mtime). When it changes the
+  /// bytes are re-read; the closure itself is never compared.
+  final Object cacheKey;
   final double width;
   final double height;
   final Widget fallback;
   final BoxFit fit;
 
   @override
-  State<CoverThumbnail> createState() => _CoverThumbnailState();
+  State<MemoryThumbnail> createState() => _MemoryThumbnailState();
 }
 
-class _CoverThumbnailState extends State<CoverThumbnail> {
-  late Future<Uint8List?> _art;
+class _MemoryThumbnailState extends State<MemoryThumbnail> {
+  late Future<Uint8List?> _bytes;
 
   @override
   void initState() {
     super.initState();
-    _art = albumArtFor(widget.path, widget.revision);
+    _bytes = widget.load();
   }
 
   @override
-  void didUpdateWidget(CoverThumbnail oldWidget) {
+  void didUpdateWidget(MemoryThumbnail oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.path != widget.path ||
-        oldWidget.revision != widget.revision) {
-      _art = albumArtFor(widget.path, widget.revision);
+    if (oldWidget.cacheKey != widget.cacheKey) {
+      _bytes = widget.load();
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<Uint8List?>(
-      future: _art,
+      future: _bytes,
       builder: (context, snapshot) {
         final Uint8List? bytes = snapshot.data;
         if (bytes == null) return widget.fallback;
-        return _CoverBox(
+        return MemoryThumbnailBox(
           bytes: bytes,
           width: widget.width,
           height: widget.height,
@@ -70,20 +69,22 @@ class _CoverThumbnailState extends State<CoverThumbnail> {
   }
 }
 
-class _CoverBox extends StatelessWidget {
-  const _CoverBox({
+/// The rounded, bordered frame shared by memory-backed thumbnails.
+class MemoryThumbnailBox extends StatelessWidget {
+  const MemoryThumbnailBox({
+    super.key,
     required this.bytes,
     required this.width,
     required this.height,
-    required this.fit,
     required this.fallback,
+    this.fit = BoxFit.cover,
   });
 
   final Uint8List bytes;
   final double width;
   final double height;
-  final BoxFit fit;
   final Widget fallback;
+  final BoxFit fit;
 
   @override
   Widget build(BuildContext context) {
@@ -91,7 +92,7 @@ class _CoverBox extends StatelessWidget {
     final double dpr = MediaQuery.devicePixelRatioOf(context);
     final double radius = width < 24 ? 2.5 : 5;
 
-    // Match ImageThumbnail: decode at 2x the box, capped, so the cover stays
+    // Match ImageThumbnail: decode at 2x the box, capped, so the art stays
     // crisp without parking a full-resolution bitmap in the image cache.
     final int cacheDimension = math.min(
       (math.max(width, height) * dpr * 2).round(),

@@ -19,6 +19,7 @@ import '../../utils/code_highlighter.dart';
 import '../../utils/file_types.dart';
 import '../../utils/formatters.dart';
 import '../../utils/image_metadata.dart';
+import '../../utils/video_thumbnail.dart';
 import 'explorer_scope.dart';
 
 part 'preview_document.dart';
@@ -383,7 +384,7 @@ class PreviewContent extends StatelessWidget {
     }
 
     if (isVideoFile(file.name)) {
-      return _MediaPlaceholder(isVideo: true);
+      return _VideoPreview(file: file);
     }
 
     if (isTextFile(file.name)) {

@@ -347,3 +347,142 @@ class _AudioPreviewState extends State<_AudioPreview> {
     );
   }
 }
+
+/// Video preview: the first frame extracted with ffmpeg, shaped to the frame's
+/// own aspect ratio. It reuses the image preview's decode sizing so the frame
+/// stays crisp, and falls back to [_MediaPlaceholder] once extraction fails or
+/// finds no decodable frame.
+class _VideoPreview extends StatefulWidget {
+  const _VideoPreview({required this.file});
+
+  final rust.FileEntry file;
+
+  @override
+  State<_VideoPreview> createState() => _VideoPreviewState();
+}
+
+class _VideoPreviewState extends State<_VideoPreview> {
+  Uint8List? _frame;
+  int? _frameWidth;
+  int? _frameHeight;
+  bool _loading = true;
+  int _loadToken = 0;
+
+  double get _aspectRatio {
+    final int? width = _frameWidth;
+    final int? height = _frameHeight;
+    if (width != null && height != null && height > 0) {
+      return width / height;
+    }
+    return 16 / 9;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  @override
+  void didUpdateWidget(_VideoPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.file.path != widget.file.path ||
+        oldWidget.file.modifiedSeconds != widget.file.modifiedSeconds) {
+      _frame = null;
+      _frameWidth = null;
+      _frameHeight = null;
+      _loading = true;
+      unawaited(_load());
+    }
+  }
+
+  Future<void> _load() async {
+    final int token = ++_loadToken;
+    final String path = widget.file.path;
+    Uint8List? frame;
+    (int, int)? size;
+    try {
+      frame = await videoFrameFor(path, widget.file.modifiedSeconds.toString());
+      if (frame != null) size = await readMemoryImageDimensions(frame);
+    } catch (_) {
+      // Keep the placeholder when the frame cannot be read.
+    }
+    if (!mounted || token != _loadToken || path != widget.file.path) return;
+    setState(() {
+      _frame = frame;
+      _frameWidth = size?.$1;
+      _frameHeight = size?.$2;
+      _loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Center(
+        child: SizedBox(
+          width: 20,
+          height: 20,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
+    }
+
+    final Uint8List? frame = _frame;
+    if (frame == null) return _MediaPlaceholder(isVideo: true);
+
+    return Padding(
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Flexible(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 300),
+              child: AspectRatio(
+                aspectRatio: _aspectRatio,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: context.colors.windowDeep,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: context.colors.divider),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final double dpr = MediaQuery.devicePixelRatioOf(
+                          context,
+                        );
+                        final int targetWidth = previewDecodeExtent(
+                          constraints.maxWidth,
+                          dpr,
+                        );
+                        final int? cacheWidth = cappedPreviewSourceExtent(
+                          targetWidth,
+                          _frameWidth,
+                        );
+                        return Image.memory(
+                          frame,
+                          key: ValueKey<String>(
+                            '${widget.file.path}:${widget.file.modifiedSeconds}',
+                          ),
+                          cacheWidth: cacheWidth,
+                          fit: BoxFit.cover,
+                          filterQuality: FilterQuality.medium,
+                          gaplessPlayback: true,
+                          errorBuilder: (context, error, stackTrace) =>
+                              _MediaPlaceholder(isVideo: true),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

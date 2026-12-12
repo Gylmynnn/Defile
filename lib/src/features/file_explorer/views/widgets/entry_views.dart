@@ -13,13 +13,15 @@ import 'package:super_drag_and_drop/super_drag_and_drop.dart';
 
 import '../../../../theme/app_theme.dart';
 import '../../services/theme_service.dart';
+import '../../utils/album_art.dart';
 import '../../utils/file_types.dart';
 import '../../utils/formatters.dart';
-import 'cover_thumbnail.dart';
+import '../../utils/video_thumbnail.dart';
 import 'entry_glyphs.dart';
 import 'entry_transition.dart';
 import 'hover_region.dart';
 import 'image_thumbnail.dart';
+import 'memory_thumbnail.dart';
 import 'preview_panel.dart';
 import 'themed_icon.dart';
 
@@ -1348,9 +1350,23 @@ class _EntryGlyph extends StatelessWidget {
     }
 
     if (entry.isFile && isAudioFile(entry.name)) {
-      return CoverThumbnail(
-        path: entry.path,
-        revision: entry.modifiedSeconds.toString(),
+      return MemoryThumbnail(
+        load: () => albumArtFor(entry.path, entry.modifiedSeconds.toString()),
+        cacheKey: '${entry.path}|${entry.modifiedSeconds}|album',
+        width: 58,
+        height: 58,
+        fallback: ThemedIcon(
+          iconNames: themedIconNamesFor(name: entry.name, isDirectory: false),
+          size: 50,
+          fallback: FileGlyph(name: entry.name),
+        ),
+      );
+    }
+
+    if (entry.isFile && isVideoFile(entry.name)) {
+      return MemoryThumbnail(
+        load: () => videoFrameFor(entry.path, entry.modifiedSeconds.toString()),
+        cacheKey: '${entry.path}|${entry.modifiedSeconds}|video',
         width: 58,
         height: 58,
         fallback: ThemedIcon(
@@ -1412,9 +1428,27 @@ class _EntryMiniIcon extends StatelessWidget {
     if (isAudioFile(entry.name)) {
       return Align(
         alignment: Alignment.centerLeft,
-        child: CoverThumbnail(
-          path: entry.path,
-          revision: entry.modifiedSeconds.toString(),
+        child: MemoryThumbnail(
+          load: () => albumArtFor(entry.path, entry.modifiedSeconds.toString()),
+          cacheKey: '${entry.path}|${entry.modifiedSeconds}|album',
+          width: 15,
+          height: 15,
+          fallback: ThemedIcon(
+            iconNames: themedIconNamesFor(name: entry.name, isDirectory: false),
+            size: 15,
+            fallback: Icon(Icons.description_outlined, size: 15, color: color),
+          ),
+        ),
+      );
+    }
+
+    if (isVideoFile(entry.name)) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: MemoryThumbnail(
+          load: () =>
+              videoFrameFor(entry.path, entry.modifiedSeconds.toString()),
+          cacheKey: '${entry.path}|${entry.modifiedSeconds}|video',
           width: 15,
           height: 15,
           fallback: ThemedIcon(
