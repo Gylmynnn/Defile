@@ -12,7 +12,6 @@ import 'package:defile/src/features/file_explorer/services/portal_file_chooser_s
 import 'package:defile/src/features/file_explorer/services/theme_service.dart';
 import 'package:defile/src/features/file_explorer/services/window_controls_service.dart';
 import 'package:defile/src/features/file_explorer/views/file_explorer_page.dart';
-import 'package:defile/src/features/file_explorer/views/widgets/portal_pick_bar.dart';
 import 'package:defile/src/rust/frb_generated.dart';
 import 'package:defile/src/theme/app_theme.dart';
 import 'package:window_manager/window_manager.dart';
@@ -23,7 +22,12 @@ class _PortalBackendWindowListener extends WindowListener {
   @override
   void onWindowClose() async {
     if (Get.isRegistered<PortalPickController>()) {
-      Get.find<PortalPickController>().markWindowUnwanted();
+      final PortalPickController picker = Get.find<PortalPickController>();
+      picker.markWindowUnwanted();
+      if (picker.queue.isNotEmpty) {
+        await picker.cancelAll();
+        return;
+      }
     }
     await windowManager.hide();
   }
@@ -31,10 +35,6 @@ class _PortalBackendWindowListener extends WindowListener {
   @override
   void onWindowEvent(String eventName) {
     if (eventName != 'show') return;
-    // The GTK embedder maps the window on its first frame no matter how
-    // early main() hid it (the race is boot-timing dependent), so re-hide
-    // whenever it resurfaces with nothing to show. A pending picker request
-    // or a FileManager1 reveal marks the window wanted and stays visible.
     if (!Get.isRegistered<PortalPickController>()) return;
     final PortalPickController picker = Get.find<PortalPickController>();
     if (picker.queue.isNotEmpty || picker.windowWanted) return;
@@ -43,10 +43,8 @@ class _PortalBackendWindowListener extends WindowListener {
 }
 
 Future<void> main(List<String> args) async {
-  ProcessSignal.sigterm.watch().listen((_) => exit(0));
+  ProcessSignal.sigterm.watch().listen((ProcessSignal _) => exit(0));
   WidgetsFlutterBinding.ensureInitialized();
-  // Browsing photo-heavy folders decodes thumbnails; budget 16 MiB of decoded
-  // bitmaps and cap image cache count so memory is recycled quickly.
   PaintingBinding.instance.imageCache.maximumSizeBytes = 16 << 20;
   PaintingBinding.instance.imageCache.maximumSize = 60;
   final bool portalBackend = args.contains('--dbus-portal');
@@ -63,12 +61,7 @@ Future<void> main(List<String> args) async {
   );
 
   final bool fileChooserClaimed = initResults[3] as bool;
-
   Get.put(
-    // Dedicated portal backends exit once nothing uses them; the next
-    // FileChooser call re-activates the process via D-Bus. GUI instances
-    // must never self-exit, so they pass null. The default can be
-    // overridden (or disabled with 0) for testing via the environment.
     PortalPickController(
       idleExitAfter: portalBackend
           ? Duration(
@@ -100,8 +93,6 @@ Future<void> main(List<String> args) async {
 
   final windowOptions = WindowOptions(
     titleBarStyle: TitleBarStyle.hidden,
-    // Portal backends stay invisible helpers; regular GUI windows belong in
-    // the taskbar so minimizing keeps them reachable.
     skipTaskbar: portalBackend,
   );
 
@@ -120,14 +111,8 @@ Future<void> main(List<String> args) async {
     await windowManager.focus();
   });
 
-  // GetMaterialApp used to run this through its `initialBinding`. The root is
-  // now a plain `material_ui` MaterialApp, so the binding runs here instead.
   FileExplorerBinding(autoMountDrives: !portalBackend).dependencies();
-  // Finish the (cheap) window-control preference load before the first frame so
-  // a minimized/closed button hidden in Settings does not flash back on launch.
   await Get.find<WindowControlsService>().init();
-  // Discover removable media (and mount it, when allowed) before the first
-  // frame so a stick plugged in before launch already shows up in Drives.
   await Get.find<DriveService>().init();
   runApp(const RootApp());
   if (portalBackend) {
@@ -140,7 +125,7 @@ Future<void> main(List<String> args) async {
 
 String? _resolveLaunchPath(List<String> args) {
   for (final String arg in args) {
-    if (arg.startsWith('-')) continue; // ignore flags
+    if (arg.startsWith('-')) continue; 
 
     String path = arg;
     if (path.startsWith('file://')) {
@@ -161,18 +146,17 @@ String? _resolveLaunchPath(List<String> args) {
   return null;
 }
 
-class RootApp extends StatelessWidget {
-  const RootApp({super.key});
+class RootApp extends GetView<ThemeService> {
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {
     final FontService fontService = Get.find<FontService>();
-    final ThemeService themeService = Get.find<ThemeService>();
 
     return Obx(() {
       final String font = fontService.fontFamily.value;
-      final palette = themeService.palette;
-      final accent = themeService.accent;
+      final palette = controller.palette;
+      final accent = controller.accent;
 
       return MaterialApp(
         title: 'Defile',
@@ -185,13 +169,8 @@ class RootApp extends StatelessWidget {
         ),
         builder: (BuildContext context, Widget? child) => Obx(
           () => _UiScaler(
-            scale: themeService.uiScale.value,
-            child: Stack(
-              children: [
-                child ?? const SizedBox.shrink(),
-                const _PortalLayer(),
-              ],
-            ),
+            scale: controller.uiScale.value,
+            child: child ?? const SizedBox.shrink(),
           ),
         ),
         home: const FileExplorerPage(),
@@ -200,30 +179,8 @@ class RootApp extends StatelessWidget {
   }
 }
 
-/// Wraps [PortalPickBar] so only the bar's own widgets take part in hit
-/// testing: while no request is pending the layer is 'invisible' and clicks
-/// pass straight through to the app below it.
-class _PortalLayer extends StatelessWidget {
-  const _PortalLayer();
-
-  @override
-  Widget build(BuildContext context) {
-    final PortalPickController picker = Get.find<PortalPickController>();
-    return Obx(() {
-      if (picker.queue.isEmpty) {
-        return const Positioned.fill(
-          child: IgnorePointer(child: SizedBox.shrink()),
-        );
-      }
-      return const Positioned.fill(child: PortalPickBar());
-    });
-  }
-}
-
-/// Scales the whole application surface so the interface can be enlarged or
-/// shrunk like a display/monitor scale setting.
 class _UiScaler extends StatelessWidget {
-  const _UiScaler({required this.scale, required this.child});
+  const new({required this.scale, required this.child});
 
   final double scale;
   final Widget child;

@@ -195,8 +195,9 @@ class PortalFileChooserService {
 
     for (final String confPath in _portalConfPaths) {
       await File(confPath).parent.create(recursive: true);
-      await File(confPath)
-          .writeAsString(_mergedPortalConf(await _readConf(confPath)));
+      await File(confPath).writeAsString(
+        mergePortalConf(await _readConf(confPath), includeDefile: true),
+      );
     }
 
     // The daemon re-introspects implementations at startup. With our bus
@@ -237,12 +238,14 @@ class PortalFileChooserService {
     for (final String confPath in _portalConfPaths) {
       final File conf = File(confPath);
       if (!conf.existsSync()) continue;
-      final String merged = _mergedPortalConf(await _readConf(confPath));
-      // When nothing of ours remains, drop the file we effectively own.
-      if (!merged.contains('defile')) {
+      final String updated = mergePortalConf(
+        await _readConf(confPath),
+        includeDefile: false,
+      );
+      if (updated.trim().isEmpty) {
         await conf.delete();
       } else {
-        await conf.writeAsString(merged);
+        await conf.writeAsString(updated);
       }
     }
 
@@ -254,35 +257,63 @@ class PortalFileChooserService {
     return file.existsSync() ? await file.readAsString() : '';
   }
 
-  /// Rewrites a portals.conf so FileChooser prefers Defile while every
-  /// other interface (and the default fallback) keeps its previous value.
-  String _mergedPortalConf(String existing) {
-    String chooser = existing
-        .split('\n')
-        .firstWhere(
-          (String line) =>
-              line.startsWith('org.freedesktop.impl.portal.FileChooser='),
-          orElse: () => '',
-        );
-    chooser = chooser.isEmpty ? 'gtk' : chooser.split('=').last.trim();
-    if (chooser.startsWith('defile')) {
-      chooser = chooser
-          .substring('defile'.length)
-          .replaceAll(RegExp(r'^;+'), '');
-    }
-    final String chooserLine = chooser.isEmpty ? 'defile' : 'defile;$chooser';
+  /// Rewrites a `portals.conf` either adding (`includeDefile: true`) or
+  /// removing (`includeDefile: false`) Defile from the FileChooser list while
+  /// keeping other portal entries and the default fallback intact.
+  static String mergePortalConf(String existing, {required bool includeDefile}) {
+    final List<String> otherLines = <String>[];
+    String? rawChooser;
+    String? rawDefault;
 
-    String def = existing
-        .split('\n')
-        .firstWhere(
-          (String line) => line.startsWith('default='),
-          orElse: () => '',
-        );
-    def = def.isEmpty ? 'gtk' : def.split('=').last.trim();
+    for (final String rawLine in existing.split('\n')) {
+      final String line = rawLine.trim();
+      if (line.isEmpty || line == '[preferred]') continue;
+      if (line.startsWith('org.freedesktop.impl.portal.FileChooser=')) {
+        rawChooser = line.split('=').sublist(1).join('=').trim();
+      } else if (line.startsWith('default=')) {
+        rawDefault = line.split('=').sublist(1).join('=').trim();
+      } else {
+        otherLines.add(line);
+      }
+    }
+
+    final List<String> backends = <String>[
+      for (final String item in (rawChooser ?? '').split(';'))
+        if (item.trim().isNotEmpty && item.trim() != 'defile') item.trim(),
+    ];
+
+    if (includeDefile) {
+      if (rawChooser == null && backends.isEmpty) {
+        backends.add('gtk');
+      }
+      backends.insert(0, 'defile');
+    }
+
+    final String? chooserLine = backends.isEmpty ? null : backends.join(';');
+    final String? defLine = includeDefile
+        ? (rawDefault == null || rawDefault.isEmpty ? 'gtk' : rawDefault)
+        : (rawDefault == null || rawDefault.isEmpty ? null : rawDefault);
+
+    // If disabling leaves only our own default fallback with no FileChooser
+    // override and no other entries, return empty so the caller can drop the
+    // file it created.
+    if (!includeDefile &&
+        otherLines.isEmpty &&
+        (chooserLine == null || chooserLine == 'gtk') &&
+        (defLine == null || defLine == 'gtk')) {
+      return '';
+    }
 
     final StringBuffer buffer = StringBuffer('[preferred]\n');
-    buffer.writeln('org.freedesktop.impl.portal.FileChooser=$chooserLine');
-    buffer.writeln('default=$def');
+    if (chooserLine != null) {
+      buffer.writeln('org.freedesktop.impl.portal.FileChooser=$chooserLine');
+    }
+    if (defLine != null) {
+      buffer.writeln('default=$defLine');
+    }
+    for (final String extra in otherLines) {
+      buffer.writeln(extra);
+    }
     return buffer.toString();
   }
 
@@ -336,7 +367,7 @@ class PortalFileChooserService {
   Future<void> _restartPortalDaemon() async {
     await Process.run('pkill', <String>[
       '-f',
-      '^/usr/lib/xdg-desktop-portal\$',
+      '^/usr/(lib|libexec)/xdg-desktop-portal\$',
     ]);
     await Future<void>.delayed(const Duration(milliseconds: 800));
     final ProcessResult result = await Process.run('systemctl', <String>[
@@ -462,6 +493,7 @@ class PortalPickRequest {
     required this.isDirectoryMode,
     required this.multiple,
     required this.acceptLabel,
+    this.dialogTitle = '',
     this.currentFolder,
     this.saveMode = false,
     this.suggestedName,
@@ -482,6 +514,9 @@ class PortalPickRequest {
   /// Label for the confirm button, e.g. "Open" / "Select".
   final String acceptLabel;
 
+  /// Dialog title passed by the caller (`OpenFile` / `SaveFile` `title` arg).
+  final String dialogTitle;
+
   /// Directory the caller wants the dialog to start in.
   final String? currentFolder;
 
@@ -500,11 +535,38 @@ class PortalPickRequest {
   /// request.
   int? tabId;
 
-  String get title {
-    if (acceptLabel.isNotEmpty) return acceptLabel;
+  String get _defaultTitle {
     if (saveMode) return 'Save File';
+    if (isDirectoryMode) return multiple ? 'Select Folders' : 'Select Folder';
+    return multiple ? 'Open Files' : 'Open File';
+  }
+
+  String get title {
+    final String cleanedTitle = _stripMnemonic(dialogTitle);
+    if (cleanedTitle.isNotEmpty) return cleanedTitle;
+    final String cleanedAccept = _stripMnemonic(acceptLabel);
+    if (cleanedAccept.isNotEmpty) return cleanedAccept;
+    return _defaultTitle;
+  }
+
+  /// Label for the primary confirm button in the picker footer.
+  String get actionLabel {
+    final String cleanedAccept = _stripMnemonic(acceptLabel);
+    if (cleanedAccept.isNotEmpty) return cleanedAccept;
+    if (saveMode) return 'Save';
     if (isDirectoryMode) return 'Select Folder';
-    return 'Open File';
+    return 'Open';
+  }
+
+  /// Strips GTK/Qt mnemonic underscores (`_Open` -> `Open`) while preserving
+  /// escaped `\_\_` pairs as literal underscores.
+  static String _stripMnemonic(String raw) {
+    final String trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    return trimmed
+        .replaceAll('__', '\x00')
+        .replaceAll('_', '')
+        .replaceAll('\x00', '_');
   }
 }
 
@@ -573,6 +635,9 @@ class _PortalFileChooserObject extends DBusObject {
   /// The handle IS the frontend request path; we export a Close() object
   /// there and only finish the method call once the user has decided.
   Future<DBusMethodResponse> _openFile(DBusMethodCall call) async {
+    if (call.values.isEmpty || call.values[0] is! DBusObjectPath) {
+      return DBusMethodErrorResponse.invalidArgs();
+    }
     final String handlePath = (call.values[0] as DBusObjectPath).value;
 
     String stringArg(int index) {
@@ -592,7 +657,7 @@ class _PortalFileChooserObject extends DBusObject {
 
     bool multiple = false;
     bool directoryMode = false;
-    String acceptLabel = title;
+    String acceptLabel = '';
     String? currentFolder;
 
     final DBusVariant? dirOption = options[const DBusString('directory')];
@@ -624,6 +689,7 @@ class _PortalFileChooserObject extends DBusObject {
       isDirectoryMode: directoryMode,
       multiple: multiple,
       acceptLabel: acceptLabel,
+      dialogTitle: title,
       currentFolder: currentFolder,
     );
 
@@ -659,6 +725,9 @@ class _PortalFileChooserObject extends DBusObject {
   /// path (an existing file selection wins, else start folder + typed
   /// name); the reply carries it as `uris`.
   Future<DBusMethodResponse> _saveFile(DBusMethodCall call) async {
+    if (call.values.isEmpty || call.values[0] is! DBusObjectPath) {
+      return DBusMethodErrorResponse.invalidArgs();
+    }
     final String handlePath = (call.values[0] as DBusObjectPath).value;
 
     String stringArg(int index) {
@@ -697,7 +766,8 @@ class _PortalFileChooserObject extends DBusObject {
       currentFolder = folderPath;
     }
 
-    String acceptLabel = stringArg(3);
+    final String dialogTitle = stringArg(3);
+    String acceptLabel = '';
     final DBusVariant? label = options[const DBusString('accept_label')];
     if (label != null && label.value is DBusString) {
       acceptLabel = (label.value as DBusString).value;
@@ -709,6 +779,7 @@ class _PortalFileChooserObject extends DBusObject {
       isDirectoryMode: false,
       multiple: false,
       acceptLabel: acceptLabel,
+      dialogTitle: dialogTitle,
       currentFolder: currentFolder,
       saveMode: true,
       suggestedName: suggested,

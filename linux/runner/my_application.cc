@@ -41,6 +41,29 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
+// Recursively queues a resize on the leaves of [widget].
+static void queue_resize_leaves(GtkWidget* widget, gpointer user_data) {
+  if (GTK_IS_CONTAINER(widget)) {
+    gtk_container_forall(GTK_CONTAINER(widget), queue_resize_leaves, nullptr);
+  } else {
+    gtk_widget_queue_resize(widget);
+  }
+}
+
+// Works around https://github.com/flutter/flutter/issues/197519 (Flutter 3.50
+// on Wayland): GTK destroys the window's wl_surface when it is hidden, and
+// FlView's subsurface renderer looks for the replacement before it exists, so
+// a window shown again stays black until it is resized. This matters here
+// because the portal picker hides itself between requests and is re-shown for
+// each one. Queuing a resize of the view's widgets on map-event makes the
+// renderer look again once the window is mapped. Harmless once the engine fix
+// ships, so it can stay.
+static gboolean window_map_cb(GtkWidget* window, GdkEvent* event,
+                              gpointer view) {
+  queue_resize_leaves(GTK_WIDGET(view), nullptr);
+  return FALSE;
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -90,6 +113,9 @@ static void my_application_activate(GApplication* application) {
   fl_view_set_background_color(view, &background_color);
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
+
+  // Re-show the window correctly after it was hidden (see window_map_cb).
+  g_signal_connect(window, "map-event", G_CALLBACK(window_map_cb), view);
 
   // Show the window when Flutter renders.
   // Requires the view to be realized so we can start rendering.
