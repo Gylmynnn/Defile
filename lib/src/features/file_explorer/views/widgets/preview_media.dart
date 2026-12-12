@@ -1,5 +1,33 @@
 part of 'preview_panel.dart';
 
+const int _previewDecodeStep = 128;
+const int _previewDecodeMaxExtent = 1536;
+
+/// Quantizes a 2x-supersampled decode extent to [_previewDecodeStep] (capped at
+/// [_previewDecodeMaxExtent]) so the GPU's mipmapped filter downscales cleanly
+/// without re-decoding on every pixel of a panel resize drag.
+@visibleForTesting
+int previewDecodeExtent(double logicalExtent, double devicePixelRatio) {
+  if (!logicalExtent.isFinite || logicalExtent <= 0) {
+    return _previewDecodeStep;
+  }
+  final int target = (logicalExtent * devicePixelRatio * 2).ceil();
+  final int bucketed =
+      ((target + _previewDecodeStep - 1) ~/ _previewDecodeStep) *
+      _previewDecodeStep;
+  return bucketed.clamp(_previewDecodeStep, _previewDecodeMaxExtent);
+}
+
+@visibleForTesting
+int? cappedPreviewSourceExtent(int targetExtent, int? sourceExtent) {
+  if (sourceExtent != null &&
+      sourceExtent > 0 &&
+      targetExtent >= sourceExtent) {
+    return null;
+  }
+  return targetExtent;
+}
+
 class _ImagePreview extends StatefulWidget {
   const _ImagePreview({required this.file});
 
@@ -10,35 +38,54 @@ class _ImagePreview extends StatefulWidget {
 }
 
 class _ImagePreviewState extends State<_ImagePreview> {
-  /// Source width / height, used to shape the frame to the image. Null until
-  /// the header probe returns (or when the format exposes no dimensions), in
-  /// which case a neutral 4:3 frame is used.
-  double? _aspectRatio;
+  /// Source dimensions read from the file header, used both to shape the frame
+  /// to the image's aspect ratio and to avoid upscaling small sources.
+  int? _sourceWidth;
+  int? _sourceHeight;
+  bool _resolvingDimensions = true;
+  int _loadToken = 0;
+
+  double? get _aspectRatio {
+    final int? width = _sourceWidth;
+    final int? height = _sourceHeight;
+    if (width == null || height == null || width <= 0 || height <= 0) {
+      return null;
+    }
+    return width / height;
+  }
 
   @override
   void initState() {
     super.initState();
-    unawaited(_loadAspectRatio());
+    unawaited(_loadDimensions());
   }
 
   @override
   void didUpdateWidget(_ImagePreview oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.file.path != widget.file.path) {
-      _aspectRatio = null;
-      unawaited(_loadAspectRatio());
+    if (oldWidget.file.path != widget.file.path ||
+        oldWidget.file.modifiedSeconds != widget.file.modifiedSeconds) {
+      _sourceWidth = null;
+      _sourceHeight = null;
+      _resolvingDimensions = true;
+      unawaited(_loadDimensions());
     }
   }
 
-  Future<void> _loadAspectRatio() async {
+  Future<void> _loadDimensions() async {
+    final int token = ++_loadToken;
+    final String path = widget.file.path;
     try {
-      final ImageMetadata? meta = await readImageMetadata(widget.file.path);
-      final int? width = meta?.width;
-      final int? height = meta?.height;
-      if (!mounted || width == null || height == null || height <= 0) return;
-      setState(() => _aspectRatio = width / height);
+      final (int, int)? size = await readImageDimensions(path);
+      if (!mounted || token != _loadToken || path != widget.file.path) return;
+      setState(() {
+        _sourceWidth = size?.$1;
+        _sourceHeight = size?.$2;
+        _resolvingDimensions = false;
+      });
     } catch (_) {
-      // No dimensions available: the default frame shape stands in.
+      if (!mounted || token != _loadToken || path != widget.file.path) return;
+      setState(() => _resolvingDimensions = false);
     }
   }
 
@@ -67,51 +114,56 @@ class _ImagePreviewState extends State<_ImagePreview> {
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(10),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        // Decode at the frame's real device-pixel size so the
-                        // picture stays sharp on high-DPI displays, instead of
-                        // the old fixed 640px cap that upscaled and looked
-                        // blurry. The ceiling just keeps a huge photo's bitmap
-                        // out of the cache; decoding never upscales past the
-                        // source.
-                        final double dpr = MediaQuery.devicePixelRatioOf(
-                          context,
-                        );
-                        final int cacheWidth = math.min(
-                          (constraints.maxWidth * dpr).ceil(),
-                          2048,
-                        );
-                        return Image.file(
-                          File(widget.file.path),
-                          cacheWidth: cacheWidth,
-                          // The frame already matches the image's aspect ratio,
-                          // so `cover` fills it edge to edge without cropping.
-                          fit: BoxFit.cover,
-                          filterQuality: FilterQuality.high,
-                          errorBuilder: (context, error, stackTrace) => Center(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.broken_image,
-                                  size: 48,
-                                  color: context.colors.textFaint,
+                    child: _resolvingDimensions
+                        ? const SizedBox.shrink()
+                        : LayoutBuilder(
+                            builder: (context, constraints) {
+                              final double dpr = MediaQuery.devicePixelRatioOf(
+                                context,
+                              );
+                              final int targetWidth = previewDecodeExtent(
+                                constraints.maxWidth,
+                                dpr,
+                              );
+                              final int? cacheWidth = cappedPreviewSourceExtent(
+                                targetWidth,
+                                _sourceWidth,
+                              );
+                              return Image.file(
+                                File(widget.file.path),
+                                key: ValueKey<String>(
+                                  '${widget.file.path}:${widget.file.modifiedSeconds}',
                                 ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  'Failed to load image',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: context.colors.textFaint,
-                                  ),
-                                ),
-                              ],
-                            ),
+                                cacheWidth: cacheWidth,
+                                // The frame already matches the image's aspect ratio,
+                                // so `cover` fills it edge to edge without cropping.
+                                fit: BoxFit.cover,
+                                filterQuality: FilterQuality.medium,
+                                gaplessPlayback: true,
+                                errorBuilder: (context, error, stackTrace) =>
+                                    Center(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.broken_image,
+                                            size: 48,
+                                            color: context.colors.textFaint,
+                                          ),
+                                          const SizedBox(height: 12),
+                                          Text(
+                                            'Failed to load image',
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              color: context.colors.textFaint,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                              );
+                            },
                           ),
-                        );
-                      },
-                    ),
                   ),
                 ),
               ),
@@ -176,6 +228,9 @@ class _AudioPreview extends StatefulWidget {
 
 class _AudioPreviewState extends State<_AudioPreview> {
   Uint8List? _art;
+  int? _artWidth;
+  int? _artHeight;
+  int _loadToken = 0;
 
   @override
   void initState() {
@@ -186,20 +241,35 @@ class _AudioPreviewState extends State<_AudioPreview> {
   @override
   void didUpdateWidget(_AudioPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.file.path != widget.file.path) {
+    if (oldWidget.file.path != widget.file.path ||
+        oldWidget.file.modifiedSeconds != widget.file.modifiedSeconds) {
       _art = null;
+      _artWidth = null;
+      _artHeight = null;
       unawaited(_load());
     }
   }
 
   Future<void> _load() async {
+    final int token = ++_loadToken;
     final String path = widget.file.path;
     final Uint8List? art = await albumArtFor(
       path,
       widget.file.modifiedSeconds.toString(),
     );
-    if (!mounted || path != widget.file.path || art == null) return;
-    setState(() => _art = art);
+    if (!mounted ||
+        token != _loadToken ||
+        path != widget.file.path ||
+        art == null) {
+      return;
+    }
+    final (int, int)? size = await readMemoryImageDimensions(art);
+    if (!mounted || token != _loadToken || path != widget.file.path) return;
+    setState(() {
+      _art = art;
+      _artWidth = size?.$1;
+      _artHeight = size?.$2;
+    });
   }
 
   @override
@@ -227,21 +297,40 @@ class _AudioPreviewState extends State<_AudioPreview> {
                     borderRadius: BorderRadius.circular(10),
                     child: LayoutBuilder(
                       builder: (context, constraints) {
-                        // Decode at the frame's device-pixel size (capped) so
-                        // the cover stays crisp without a huge bitmap.
                         final double dpr = MediaQuery.devicePixelRatioOf(
                           context,
                         );
-                        final int cacheDimension = math.min(
-                          (constraints.maxWidth * dpr).ceil(),
-                          1024,
+                        final int targetExtent = previewDecodeExtent(
+                          constraints.maxWidth,
+                          dpr,
                         );
+                        final bool isLandscape =
+                            _artWidth != null &&
+                            _artHeight != null &&
+                            _artWidth! > _artHeight!;
+                        // Size only the shorter axis so `BoxFit.cover` never
+                        // stretches non-square art or upscales either side.
+                        final int? cacheWidth = isLandscape
+                            ? null
+                            : cappedPreviewSourceExtent(
+                                targetExtent,
+                                _artWidth,
+                              );
+                        final int? cacheHeight = isLandscape
+                            ? cappedPreviewSourceExtent(
+                                targetExtent,
+                                _artHeight,
+                              )
+                            : null;
                         return Image.memory(
                           art,
+                          key: ValueKey<String>(
+                            '${widget.file.path}:${widget.file.modifiedSeconds}',
+                          ),
                           fit: BoxFit.cover,
-                          cacheWidth: cacheDimension,
-                          cacheHeight: cacheDimension,
-                          filterQuality: FilterQuality.high,
+                          cacheWidth: cacheWidth,
+                          cacheHeight: cacheHeight,
+                          filterQuality: FilterQuality.medium,
                           gaplessPlayback: true,
                           errorBuilder: (context, error, stackTrace) =>
                               _MediaPlaceholder(isVideo: false),

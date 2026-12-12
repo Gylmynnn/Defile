@@ -216,7 +216,7 @@ class _PdfPreviewState extends State<_PdfPreview> {
       final imageBytes = await pdf.renderPdfPage(
         path: _path,
         pageIndex: pageIndex,
-        width: 600, // Balanced quality and lightweight memory footprint
+        width: 1100, // Crisp text at 2x without inflating memory (~3-4 MiB)
       );
 
       if (!mounted || activeLoadId != _loadId) return;
@@ -276,7 +276,12 @@ class _PdfPreviewState extends State<_PdfPreview> {
             children: [
               SizedBox.expand(
                 child: _pageImage != null
-                    ? Image.memory(_pageImage!, fit: BoxFit.contain)
+                    ? Image.memory(
+                        _pageImage!,
+                        fit: BoxFit.contain,
+                        filterQuality: FilterQuality.medium,
+                        gaplessPlayback: true,
+                      )
                     : const SizedBox.shrink(),
               ),
               if (_loadingPage)

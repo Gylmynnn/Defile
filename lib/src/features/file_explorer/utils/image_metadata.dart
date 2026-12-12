@@ -24,7 +24,7 @@ const int _maxHeaderBytes = 512 * 1024;
 /// Reads [path]'s dimensions and colour profile. Returns `null` only when
 /// neither could be determined (unreadable or undecodable file).
 Future<ImageMetadata?> readImageMetadata(String path) async {
-  final (int, int)? size = await _readDimensions(path);
+  final (int, int)? size = await readImageDimensions(path);
   final String? profile = await _readColorProfile(path);
   if (size == null && profile == null) return null;
 
@@ -35,12 +35,29 @@ Future<ImageMetadata?> readImageMetadata(String path) async {
   );
 }
 
-Future<(int, int)?> _readDimensions(String path) async {
+/// Reads only the pixel dimensions `(width, height)` of an image file without
+/// decoding its full bitmap or scanning for an ICC profile.
+Future<(int, int)?> readImageDimensions(String path) {
+  return _readDimensionsFromBuffer(() => ui.ImmutableBuffer.fromFilePath(path));
+}
+
+/// Reads only the pixel dimensions `(width, height)` of an encoded image in
+/// memory without decoding its full bitmap.
+Future<(int, int)?> readMemoryImageDimensions(Uint8List bytes) {
+  return _readDimensionsFromBuffer(
+    () => ui.ImmutableBuffer.fromUint8List(bytes),
+  );
+}
+
+Future<(int, int)?> _readDimensionsFromBuffer(
+  Future<ui.ImmutableBuffer> Function() loadBuffer,
+) async {
   ui.ImmutableBuffer? buffer;
   ui.ImageDescriptor? descriptor;
   try {
-    buffer = await ui.ImmutableBuffer.fromFilePath(path);
+    buffer = await loadBuffer();
     descriptor = await ui.ImageDescriptor.encoded(buffer);
+    if (descriptor.width <= 0 || descriptor.height <= 0) return null;
     return (descriptor.width, descriptor.height);
   } catch (_) {
     return null;

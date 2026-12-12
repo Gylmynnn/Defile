@@ -1,14 +1,13 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:defile/src/rust/api/document.dart' as document;
 import 'package:defile/src/rust/api/file_entry.dart' as rust;
 import 'package:defile/src/rust/api/pdf.dart' as pdf;
 import 'package:defile/src/rust/api/properties.dart' as rust_properties;
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../../theme/app_theme.dart';

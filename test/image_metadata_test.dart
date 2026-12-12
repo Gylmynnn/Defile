@@ -1,10 +1,41 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:defile/src/features/file_explorer/utils/image_metadata.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+const String _oneByOnePngBase64 =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('readImageDimensions / readMemoryImageDimensions', () {
+    test('reads dimensions from an in-memory PNG', () async {
+      final Uint8List bytes = base64Decode(_oneByOnePngBase64);
+      expect(await readMemoryImageDimensions(bytes), (1, 1));
+    });
+
+    test('reads dimensions from a PNG file on disk', () async {
+      final Directory dir = Directory.systemTemp.createTempSync(
+        'defile_image_dim',
+      );
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final File file = File('${dir.path}/pixel.png')
+        ..writeAsBytesSync(base64Decode(_oneByOnePngBase64));
+
+      expect(await readImageDimensions(file.path), (1, 1));
+    });
+
+    test('returns null for invalid image bytes', () async {
+      expect(
+        await readMemoryImageDimensions(Uint8List.fromList([1, 2, 3, 4])),
+        isNull,
+      );
+    });
+  });
+
   group('describeColorProfile', () {
     test('reads a v2 text description from a JPEG APP2 ICC segment', () {
       final Uint8List profile = _iccProfile(
