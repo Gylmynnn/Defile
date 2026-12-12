@@ -1,13 +1,13 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:defile/src/rust/api/system.dart' as rust_system;
 import 'package:get/get.dart';
 import 'package:path/path.dart' as p;
 
-/// One entry of `/proc/self/mounts`, with octal escapes already decoded.
 class MountEntry {
-  const MountEntry({
+  const new({
     required this.source,
     required this.target,
     required this.fstype,
@@ -18,8 +18,6 @@ class MountEntry {
   final String fstype;
 }
 
-/// Parses the mount table. Spaces in labels/paths are written as `\040`, so
-/// the fields must be decoded before they can be compared with sysfs names.
 List<MountEntry> parseMountEntries(String contents) {
   final List<MountEntry> entries = <MountEntry>[];
 
@@ -36,22 +34,19 @@ List<MountEntry> parseMountEntries(String contents) {
     if (source.isEmpty || target.isEmpty) continue;
     entries.add(MountEntry(source: source, target: target, fstype: fstype));
   }
-
   return entries;
 }
 
 String _decodeMountField(String value) {
   if (!value.contains(r'\')) return value;
-
   return value.replaceAllMapped(
     RegExp(r'\\([0-7]{3})'),
     (Match match) => String.fromCharCode(int.parse(match[1]!, radix: 8)),
   );
 }
 
-/// A block-device volume discovered through sysfs + udev.
 class DetectedVolume {
-  const DetectedVolume({
+  const new({
     required this.device,
     required this.diskDevice,
     required this.label,
@@ -73,20 +68,14 @@ class DetectedVolume {
       fstype.isNotEmpty && fstype != 'swap' && fstype != 'crypto_LUKS';
 }
 
-/// Result of an unmount/eject command, ready to be shown in a toast.
 class DriveCommandResult {
-  const DriveCommandResult({required this.ok, required this.message});
-
+  const new({required this.ok, required this.message});
   final bool ok;
   final String message;
 }
 
-/// A phone/camera exposing the USB Still-Image (PTP/MTP) interface class.
-///
-/// Such devices carry no filesystem and never appear in `/sys/class/block`, so
-/// they are outside udisks2's reach. They are browsed through gvfs instead.
 class MtpDevice {
-  const MtpDevice({
+  const new({
     required this.bus,
     required this.device,
     required this.label,
@@ -96,23 +85,16 @@ class MtpDevice {
   final int bus;
   final int device;
   final String label;
-
-  /// gvfs activation URI, e.g. `mtp://[usb:003,005]/`.
   final String uri;
 }
 
-/// Whether a USB interface is the Still-Image class (0x06) capture subclass
-/// (0x01) that PTP/MTP phones and cameras expose.
 bool isMtpInterfaceClass(String interfaceClass, String subClass) =>
     interfaceClass == '06' && subClass == '01';
 
-/// The gvfs activation URI for a device on [bus]/[device].
 String mtpUriFor(int bus, int device) =>
     'mtp://[usb:${bus.toString().padLeft(3, '0')},'
     '${device.toString().padLeft(3, '0')}]/';
 
-/// Turns a gvfs MTP mount-directory name (e.g. `mtp:host=Pixel_5`) into a
-/// readable label, dropping the scheme and any percent-encoding.
 String decodeMtpMountName(String dirName) {
   String value = dirName;
   final int host = value.indexOf('host=');
@@ -121,35 +103,42 @@ String decodeMtpMountName(String dirName) {
   try {
     value = Uri.decodeComponent(value);
   } catch (_) {}
-
   return value.replaceAll('_', ' ').trim();
 }
 
-/// Watches removable drives on Linux and mounts them through udisks2.
-///
-/// The desktop on this machine (Hyprland) has no file manager to auto-mount
-/// removable media, so the explorer does it itself: mount tables and sysfs are
-/// polled (cheap, in-memory reads), freshly plugged USB/SD volumes are mounted
-/// with `udisksctl`, and every mounted volume is exposed as a [Place] so the
-/// sidebar and directory picker can browse it.
+class _ScanSnapshot {
+  const new({
+    required this.volumes,
+    required this.mtpDevices,
+    required this.rootLabel,
+  });
+
+  final List<DetectedVolume> volumes;
+  final List<MtpDevice> mtpDevices;
+  final String rootLabel;
+}
+
+_ScanSnapshot _gatherScanSnapshot(String mountTable) {
+  final Map<String, String> targets = DriveService.indexMountTargets(
+    parseMountEntries(mountTable),
+  );
+  return _ScanSnapshot(
+    volumes: DriveService._readVolumes(targets),
+    mtpDevices: DriveService._readMtpDevices(),
+    rootLabel: DriveService._rootLabel(),
+  );
+}
+
 class DriveService extends GetxService {
-  DriveService({this.autoMountAllowed = true});
+  new({this.autoMountAllowed = true});
 
   static const String _autoMountSettingKey = 'auto-mount-drives';
   static const Duration _pollInterval = Duration(milliseconds: 1200);
 
   static bool get supported => Platform.isLinux;
-
-  /// False for the hidden portal-backend process: it can list drives but must
-  /// not mount devices behind the user's back.
   final bool autoMountAllowed;
-
-  /// Mounted, browsable volumes (root filesystem plus removable media).
   final RxList<rust_system.Place> drives = <rust_system.Place>[].obs;
-
-  /// Bumped when the drive list changes so open tabs can reload their places.
   final RxInt revision = 0.obs;
-
   final RxBool autoMount = true.obs;
 
   Timer? _pollTimer;
@@ -158,21 +147,16 @@ class DriveService extends GetxService {
   bool _rescanRequested = false;
   bool _disposed = false;
 
-  /// Devices already tried for auto-mount. Cleared when the device disappears,
-  /// so re-plugging a stick retries once.
   final Set<String> _attempted = <String>{};
   final Set<String> _mounting = <String>{};
 
   final Map<String, String> _deviceByMountPath = <String, String>{};
   final Set<String> _removableMountPaths = <String>{};
 
-  /// gvfs (MTP) state: mount path -> activation URI, and the URIs already
-  /// tried for auto-mount (pruned on unplug).
   final Map<String, String> _mtpUriByMountPath = <String, String>{};
   final Set<String> _mtpAttempted = <String>{};
 
   int? _cachedUid;
-
   String? _signature;
 
   Future<void> init() => _initializing ??= _init();
@@ -190,13 +174,9 @@ class DriveService extends GetxService {
     await _scan();
     if (_disposed) return;
 
-    _pollTimer = Timer.periodic(
-      _pollInterval,
-      (_) => _requestScan(),
-    );
+    _pollTimer = Timer.periodic(_pollInterval, (_) => _requestScan());
   }
 
-  /// Toggles auto-mount and retries currently plugged, unmounted media.
   void setAutoMount(bool value) {
     if (autoMount.value == value) return;
     autoMount.value = value;
@@ -327,14 +307,18 @@ class DriveService extends GetxService {
     try {
       final String mountTable = await File('/proc/self/mounts').readAsString();
       final List<MountEntry> mounts = parseMountEntries(mountTable);
-      final Map<String, String> targets = <String, String>{
-        for (final MountEntry mount in mounts) mount.source: mount.target,
-      };
-      final List<DetectedVolume> volumes = _readVolumes(targets);
+
+      // sysfs/udev/USB enumeration is dozens of synchronous reads; gather it
+      // on a worker isolate so the UI never stalls on the 1.2 s poll.
+      final _ScanSnapshot snapshot = await Isolate.run(
+        () => _gatherScanSnapshot(mountTable),
+        debugName: 'defile-drive-scan',
+      );
+      final List<DetectedVolume> volumes = snapshot.volumes;
 
       // Phones/cameras expose MTP, not a block device, so they are discovered
       // and mounted through gvfs instead of udisks2.
-      final List<MtpDevice> mtpDevices = _readMtpDevices();
+      final List<MtpDevice> mtpDevices = snapshot.mtpDevices;
       final List<String> mtpMounts = await _readMtpMounts();
 
       // Forget failed attempts once the media is unplugged, so a re-plug
@@ -370,7 +354,7 @@ class DriveService extends GetxService {
         }
       }
 
-      _publish(mounts, volumes, mtpDevices, mtpMounts);
+      _publish(mounts, volumes, mtpDevices, mtpMounts, snapshot.rootLabel);
     } catch (_) {
       // Keep the last known list on a transient read error.
     } finally {
@@ -380,6 +364,27 @@ class DriveService extends GetxService {
         unawaited(_scan());
       }
     }
+  }
+
+  /// Maps each block device source to its primary mount point. On Btrfs
+  /// systems or when bind mounts exist, the same device appears multiple times
+  /// in `/proc/self/mounts`; `/` and external media mounts must not be
+  /// overwritten by later subvolume or bind mounts.
+  static Map<String, String> indexMountTargets(List<MountEntry> mounts) {
+    final Map<String, String> targets = <String, String>{};
+    for (final MountEntry mount in mounts) {
+      final String? existing = targets[mount.source];
+      if (existing == null) {
+        targets[mount.source] = mount.target;
+        continue;
+      }
+      if (existing == '/') continue;
+      if (mount.target == '/' ||
+          (!_isExternalMount(existing) && _isExternalMount(mount.target))) {
+        targets[mount.source] = mount.target;
+      }
+    }
+    return targets;
   }
 
   /// Pure decision helper: which plugged, unmounted removable volumes should
@@ -439,7 +444,7 @@ class DriveService extends GetxService {
 
   /// Scans sysfs for USB devices exposing the MTP/PTP interface. Cheap (a few
   /// tiny file reads) so it can run on every poll.
-  List<MtpDevice> _readMtpDevices() {
+  static List<MtpDevice> _readMtpDevices() {
     final Directory usb = Directory('/sys/bus/usb/devices');
     if (!usb.existsSync()) return const <MtpDevice>[];
 
@@ -479,7 +484,7 @@ class DriveService extends GetxService {
     return devices;
   }
 
-  bool _hasMtpInterface(String devicePath, String deviceName) {
+  static bool _hasMtpInterface(String devicePath, String deviceName) {
     try {
       for (final FileSystemEntity child in Directory(
         devicePath,
@@ -487,12 +492,12 @@ class DriveService extends GetxService {
         final String iface = p.basename(child.path);
         if (!iface.startsWith('$deviceName:')) continue;
 
-        final String cls = _readText(
-          '${child.path}/bInterfaceClass',
-        ).trim().toLowerCase();
-        final String sub = _readText(
-          '${child.path}/bInterfaceSubClass',
-        ).trim().toLowerCase();
+        final String cls = _readText('${child.path}/bInterfaceClass')
+            .trim()
+            .toLowerCase();
+        final String sub = _readText('${child.path}/bInterfaceSubClass')
+            .trim()
+            .toLowerCase();
         if (isMtpInterfaceClass(cls, sub)) return true;
       }
     } catch (_) {}
@@ -540,9 +545,17 @@ class DriveService extends GetxService {
   }
 
   MtpDevice? _matchMtpDevice(String mountPath, List<MtpDevice> devices) {
-    final String normalized = decodeMtpMountName(
-      p.basename(mountPath),
-    ).toLowerCase();
+    final String base = p.basename(mountPath);
+    final String normalized = decodeMtpMountName(base).toLowerCase();
+
+    for (final MtpDevice device in devices) {
+      final String busDev =
+          'usb:${device.bus.toString().padLeft(3, '0')},'
+          '${device.device.toString().padLeft(3, '0')}';
+      if (normalized.contains(busDev)) {
+        return device;
+      }
+    }
 
     for (final MtpDevice device in devices) {
       if (normalized.isNotEmpty &&
@@ -567,10 +580,8 @@ class DriveService extends GetxService {
   }
 
   Future<ProcessResult> _runGio(List<String> arguments) {
-    Future<ProcessResult> run(String executable) => Process.run(
-      executable,
-      arguments,
-    ).timeout(const Duration(seconds: 30));
+    Future<ProcessResult> run(String executable) =>
+        Process.run(executable, arguments).timeout(const Duration(seconds: 30));
 
     return run('gio').catchError((Object _) async {
       for (final String candidate in const <String>[
@@ -583,7 +594,7 @@ class DriveService extends GetxService {
     });
   }
 
-  List<DetectedVolume> _readVolumes(Map<String, String> targets) {
+  static List<DetectedVolume> _readVolumes(Map<String, String> targets) {
     final List<DetectedVolume> volumes = <DetectedVolume>[];
     final Directory blockDirectory = Directory('/sys/class/block');
     if (!blockDirectory.existsSync()) return volumes;
@@ -634,6 +645,7 @@ class DriveService extends GetxService {
     List<DetectedVolume> volumes,
     List<MtpDevice> mtpDevices,
     List<String> mtpMounts,
+    String rootLabel,
   ) {
     final List<rust_system.Place> next = <rust_system.Place>[];
     final Map<String, String> devices = <String, String>{};
@@ -650,7 +662,7 @@ class DriveService extends GetxService {
     }
 
     if (root != null) {
-      String label = _rootLabel();
+      String label = rootLabel;
       for (final DetectedVolume volume in volumes) {
         if (volume.device == root.source) {
           label = volume.label;
@@ -758,7 +770,7 @@ class DriveService extends GetxService {
     revision.value++;
   }
 
-  String? _mountPointFor(String name, Map<String, String> targets) {
+  static String? _mountPointFor(String name, Map<String, String> targets) {
     final String device = '/dev/$name';
     final String? direct = targets[device];
     if (direct != null) return direct;
@@ -772,18 +784,20 @@ class DriveService extends GetxService {
     return null;
   }
 
-  bool _isRemovable(String name, Map<String, String> udev) {
+  static bool _isRemovable(String name, Map<String, String> udev) {
     final String bus = (udev['ID_BUS'] ?? '').toLowerCase();
-    if (bus == 'usb' || bus == 'mmc' || bus == 'firewire' || bus == 'ieee1394') {
+    if (bus == 'usb' ||
+        bus == 'mmc' ||
+        bus == 'firewire' ||
+        bus == 'ieee1394') {
       return true;
     }
     if (udev.keys.any((String key) => key.startsWith('ID_DRIVE_'))) return true;
 
     // Fall back to the parent disk's sysfs flag for unusual transports.
     try {
-      final String resolved = Directory(
-        '/sys/class/block/$name',
-      ).resolveSymbolicLinksSync();
+      final String resolved = Directory('/sys/class/block/$name')
+          .resolveSymbolicLinksSync();
       final File flag = File(p.join(p.dirname(resolved), 'removable'));
       if (flag.existsSync() && flag.readAsStringSync().trim() == '1') {
         return true;
@@ -792,7 +806,7 @@ class DriveService extends GetxService {
     return false;
   }
 
-  String _labelFor(String name, Map<String, String> udev) {
+  static String _labelFor(String name, Map<String, String> udev) {
     final String label = (udev['ID_FS_LABEL'] ?? '').trim();
     if (label.isNotEmpty) return label;
 
@@ -805,14 +819,14 @@ class DriveService extends GetxService {
     return name;
   }
 
-  String _diskDeviceFor(String device) {
+  static String _diskDeviceFor(String device) {
     final String name = p.basename(device);
     try {
-      final String resolved = Directory(
-        '/sys/class/block/$name',
-      ).resolveSymbolicLinksSync();
+      final String resolved = Directory('/sys/class/block/$name')
+          .resolveSymbolicLinksSync();
       final String parent = p.basename(p.dirname(resolved));
-      if (parent.isNotEmpty && Directory('/sys/class/block/$parent').existsSync()) {
+      if (parent.isNotEmpty &&
+          Directory('/sys/class/block/$parent').existsSync()) {
         return '/dev/$parent';
       }
     } catch (_) {}
@@ -841,10 +855,8 @@ class DriveService extends GetxService {
   }
 
   Future<ProcessResult> _runUdisks(List<String> arguments) {
-    Future<ProcessResult> run(String executable) => Process.run(
-      executable,
-      arguments,
-    ).timeout(const Duration(seconds: 15));
+    Future<ProcessResult> run(String executable) =>
+        Process.run(executable, arguments).timeout(const Duration(seconds: 15));
 
     return run('udisksctl').catchError((Object _) async {
       // GUI processes sometimes start with a PATH that misses sbin-style
@@ -865,7 +877,9 @@ class DriveService extends GetxService {
     }
 
     String message = '';
-    for (final String line in '${result.stderr}\n${result.stdout}'.split('\n')) {
+    for (final String line in '${result.stderr}\n${result.stdout}'.split(
+      '\n',
+    )) {
       if (line.trim().isEmpty) continue;
       message = line.trim();
       break;
@@ -921,7 +935,7 @@ class DriveService extends GetxService {
     'nsfs',
   };
 
-  String _rootLabel() {
+  static String _rootLabel() {
     try {
       for (final String line in File('/etc/os-release').readAsLinesSync()) {
         if (!line.startsWith('ID=')) continue;
@@ -932,7 +946,7 @@ class DriveService extends GetxService {
     return 'Filesystem';
   }
 
-  Map<String, String> _readUdevData(String deviceNumber) {
+  static Map<String, String> _readUdevData(String deviceNumber) {
     final File file = File('/run/udev/data/b$deviceNumber');
     if (!file.existsSync()) return const <String, String>{};
 
@@ -948,7 +962,7 @@ class DriveService extends GetxService {
     return values;
   }
 
-  String _readText(String path) {
+  static String _readText(String path) {
     try {
       return File(path).readAsStringSync();
     } catch (_) {

@@ -51,6 +51,24 @@ void main() {
     });
   });
 
+  group('indexMountTargets', () {
+    test('preserves root mount when Btrfs subvolumes share the same device', () {
+      final List<MountEntry> entries = parseMountEntries(
+        '/dev/nvme0n1p2 / btrfs rw,subvol=/@ 0 0\n'
+        '/dev/nvme0n1p2 /home btrfs rw,subvol=/@home 0 0\n'
+        '/dev/nvme0n1p2 /.snapshots btrfs rw,subvol=/@snapshots 0 0\n'
+        '/dev/sda1 /run/media/user/USB vfat rw 0 0\n',
+      );
+
+      final Map<String, String> targets = DriveService.indexMountTargets(
+        entries,
+      );
+
+      expect(targets['/dev/nvme0n1p2'], '/');
+      expect(targets['/dev/sda1'], '/run/media/user/USB');
+    });
+  });
+
   group('autoMountPlan', () {
     test('selects only plugged, unmounted removable filesystems', () {
       final List<DetectedVolume> volumes = <DetectedVolume>[
