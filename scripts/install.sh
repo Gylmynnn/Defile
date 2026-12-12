@@ -163,7 +163,13 @@ install_deb() {
 
 install_rpm() {
   local ver="$1"
-  local url="https://github.com/$REPO/releases/download/v${ver}/defile-${ver}-${RPM_ARCH}.rpm"
+  local url
+  url="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/tags/v${ver}" \
+    | grep -oE "https://[^\"]+/defile-${ver}-[^\"]*\.${RPM_ARCH}\.rpm" \
+    | head -n 1 || true)"
+  if [ -z "$url" ]; then
+    url="https://github.com/$REPO/releases/download/v${ver}/defile-${ver}-1.${RPM_ARCH}.rpm"
+  fi
   local tmp
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT

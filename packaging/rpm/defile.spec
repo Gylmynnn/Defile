@@ -23,9 +23,8 @@ License:        GPL-3.0-or-later
 URL:            https://github.com/Gylmynnn/Defile
 ExclusiveArch:  x86_64 aarch64
 
-# Runtime: Flutter GTK app using libmpv for previews.
+# Runtime: Flutter GTK app.
 Requires:       gtk3
-Requires:       mpv-libs
 Requires:       libepoxy
 
 BuildArch:      %{_target_cpu}

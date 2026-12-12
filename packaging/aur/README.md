@@ -41,5 +41,5 @@ the AUR path with no installer change.
 
 - `defile-bin` repackages the official release AppImage and installs the
   extracted Flutter bundle to `/opt/defile`, so it runs without FUSE.
-- Runtime deps: `gtk3 mpv libepoxy hicolor-icon-theme`.
+- Runtime deps: `gtk3 libepoxy hicolor-icon-theme`.
 - Keep `pkgver` in sync with the GitHub release tag (`v<version>`).

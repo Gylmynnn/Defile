@@ -90,6 +90,25 @@ cp "$APPDIR/$APP_NAME.desktop" "$APPDIR/usr/share/applications/$APP_NAME.desktop
 # Fail early on libraries the AppImage still expects from the host but does not
 # ship. The catalog test runs on a minimal system, so a single unresolved entry
 # makes the whole AppImage unusable there.
+is_host_provided() {
+  case "$1" in
+    libc.so.* | libm.so.* | libdl.so.* | libpthread.so.* | librt.so.* | \
+    libstdc++.so.* | libgcc_s.so.* | ld-linux-*.so.* | \
+    libGL*.so.* | libEGL*.so.* | libdrm.so.* | libgbm.so.* | \
+    libX11*.so.* | libxcb*.so.* | libwayland-*.so.* | libxkbcommon*.so.* | \
+    libgtk-3.so.* | libgdk-3.so.* | libglib-2.0.so.* | libgobject-2.0.so.* | \
+    libgio-2.0.so.* | libgmodule-2.0.so.* | libpango*.so.* | libcairo*.so.* | \
+    libgdk_pixbuf-2.0.so.* | libatk-*.so.* | libepoxy.so.* | \
+    libfontconfig.so.* | libfreetype.so.* | libharfbuzz.so.* | \
+    libexpat.so.* | libz.so.* | libdbus-1.so.* | libuuid.so.*)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
 echo "==> checking dependencies"
 missing=0
 while read -r elf; do
