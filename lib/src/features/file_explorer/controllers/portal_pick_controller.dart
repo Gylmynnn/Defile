@@ -10,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 import '../services/portal_file_chooser_service.dart';
 import '../utils/app_toast.dart';
 import 'explorer_tabs_controller.dart';
+import 'file_explorer_controller.dart';
 
 /// Drives the in-app "portal picker" state: while a portal FileChooser
 /// request is pending, the main window doubles as the dialog. The explorer
@@ -104,6 +105,13 @@ class PortalPickController extends GetxController {
       request.tabId = Get.find<ExplorerTabsController>()
           .addTab(path: request.currentFolder!)
           .id;
+    }
+    if (Get.isRegistered<ExplorerTabsController>()) {
+      // The chooser reads best as a simple compact list (Ctrl+3); don't
+      // inherit whatever layout the app happened to be in.
+      Get.find<ExplorerTabsController>().focusedController.setViewMode(
+        ExplorerViewMode.compact,
+      );
     }
     // Keep the "File Chooser" token stable — the compositor float rule
     // matches on it.
@@ -267,5 +275,16 @@ class PortalPickController extends GetxController {
     final PortalPickRequest? request = visible;
     if (request == null) return;
     await Get.find<PortalFileChooserService>().cancelRequest(request);
+  }
+
+  /// Cancels every queued request so closing the window never leaves a D-Bus
+  /// caller waiting for a reply.
+  Future<void> cancelAll() async {
+    final List<PortalPickRequest> pending = queue.toList();
+    final PortalFileChooserService service =
+        Get.find<PortalFileChooserService>();
+    for (final PortalPickRequest request in pending) {
+      await service.cancelRequest(request);
+    }
   }
 }

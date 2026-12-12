@@ -171,3 +171,75 @@ class AppDialogCloseButton extends StatelessWidget {
     );
   }
 }
+
+/// Single-field modal prompt shared by rename and create-file/folder actions.
+class AppTextPromptDialog extends StatefulWidget {
+  const AppTextPromptDialog({
+    super.key,
+    required this.title,
+    required this.labelText,
+    required this.confirmLabel,
+    required this.onSubmit,
+    this.initialValue = '',
+    this.hintText,
+  });
+
+  final String title;
+  final String labelText;
+  final String confirmLabel;
+  final String initialValue;
+  final String? hintText;
+  final ValueChanged<String> onSubmit;
+
+  @override
+  State<AppTextPromptDialog> createState() => _AppTextPromptDialogState();
+}
+
+class _AppTextPromptDialogState extends State<AppTextPromptDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialValue,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit([String? raw]) {
+    final String value = raw ?? _controller.text;
+    Navigator.of(context).pop();
+    widget.onSubmit(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppDialog(
+      title: widget.title,
+      width: 360,
+      content: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+        child: TextField(
+          controller: _controller,
+          autofocus: true,
+          decoration: InputDecoration(
+            labelText: widget.labelText,
+            hintText: widget.hintText,
+          ),
+          onSubmitted: _submit,
+        ),
+      ),
+      actions: [
+        AppDialogButton(
+          label: 'Cancel',
+          onTap: () => Navigator.of(context).pop(),
+        ),
+        AppDialogButton(
+          label: widget.confirmLabel,
+          primary: true,
+          onTap: _submit,
+        ),
+      ],
+    );
+  }
+}
