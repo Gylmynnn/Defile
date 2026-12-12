@@ -42,6 +42,7 @@ jobs:
             liblzma-dev \
             libstdc++-12-dev \
             libepoxy-dev \
+            ffmpeg \
             rpm
 
       - name: Install Rust

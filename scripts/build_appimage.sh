@@ -71,6 +71,9 @@ HERE="$(dirname "$(readlink -f "${0}")")"
 # direct dependencies, so export the directory for the transitive loads
 # instead.
 export LD_LIBRARY_PATH="$HERE/usr/bin/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# ffmpeg ships in usr/bin so video thumbnails/previews work without a host
+# install; put it on PATH for the app's child processes.
+export PATH="$HERE/usr/bin${PATH:+:$PATH}"
 exec "$HERE/usr/bin/defile" "$@"
 EOF
 chmod +x "$APPDIR/AppRun"
@@ -109,6 +112,37 @@ is_host_provided() {
   esac
 }
 
+# Copies an executable and the shared libraries it needs (transitively, as
+# resolved by ldd) into the AppImage, skipping host-provided system libraries.
+# Each library is stored under its soname so the loader finds it. Used to ship
+# ffmpeg, which powers video thumbnails and previews.
+bundle_executable() {
+  local exe="$1"
+  [ -x "$exe" ] || return 0
+  cp -Lf "$exe" "$APPDIR/usr/bin/$(basename "$exe")"
+
+  local name path soname
+  while read -r name path; do
+    [ -n "$path" ] || continue
+    [ "$path" = "not" ] && continue
+    # ldd reports the loader as "/lib64/ld-linux-x86-64.so.2 => ..."; keep only
+    # the soname so the host-provided filter matches and the copy stays flat.
+    soname="${name##*/}"
+    [ -n "$soname" ] || continue
+    is_host_provided "$soname" && continue
+    [ -e "$path" ] || continue
+    cp -Lf "$path" "$LIBS_DIR/$soname"
+  done < <(ldd "$exe" 2>/dev/null | awk '/=>/ {print $1, $3}')
+}
+
+echo "==> bundling ffmpeg"
+FFMPEG_BIN="$(command -v ffmpeg || true)"
+if [ -n "$FFMPEG_BIN" ]; then
+  bundle_executable "$FFMPEG_BIN"
+else
+  echo "WARNING: ffmpeg not found; video thumbnails will fall back to icons." >&2
+fi
+
 echo "==> checking dependencies"
 missing=0
 while read -r elf; do
@@ -120,7 +154,7 @@ while read -r elf; do
     missing=1
   done < <(LD_LIBRARY_PATH="$LIBS_DIR" ldd "$elf" 2>/dev/null | grep "not found" || true)
 done < <(find "$APPDIR/usr/bin" -maxdepth 2 -type f \
-  \( -name "$APP_NAME" -o -name '*.so' -o -name '*.so.*' \))
+  \( -name "$APP_NAME" -o -name 'ffmpeg' -o -name '*.so' -o -name '*.so.*' \))
 if [ "$missing" -ne 0 ]; then
   echo "The AppImage is not self-contained; bundle the libraries above." >&2
   exit 1
@@ -129,7 +163,7 @@ fi
 if command -v objdump >/dev/null 2>&1; then
   glibc="$(
     find "$APPDIR/usr/bin" -maxdepth 2 -type f \
-      \( -name "$APP_NAME" -o -name '*.so' -o -name '*.so.*' \) -print0 |
+      \( -name "$APP_NAME" -o -name 'ffmpeg' -o -name '*.so' -o -name '*.so.*' \) -print0 |
       xargs -0 -r objdump -T 2>/dev/null |
       grep -o 'GLIBC_[0-9.]*' | sed 's/^GLIBC_//' | sort -Vu | tail -n 1
   )"
