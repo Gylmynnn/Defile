@@ -248,20 +248,71 @@ void main() {
       expect(tabs.tabs.length, 2);
     });
 
-    test('closing the partner tab leaves split; closing active keeps partner', ()
-    {
+    test(
+      'closing the partner tab leaves split; closing active keeps partner',
+      () {
+        final tabs = ExplorerTabsController(_FakeFs());
+        tabs.onInit();
+        tabs.setSplitMode(ExplorerSplitMode.horizontal);
+        final int partnerIdx = tabs.tabs.indexWhere(
+          (t) => t.id == tabs.splitPartnerId.value!,
+        );
+
+        tabs.closeTab(partnerIdx);
+
+        expect(tabs.isSplit, isFalse);
+        expect(tabs.splitMode.value, ExplorerSplitMode.none);
+        expect(tabs.tabs.length, 1);
+      },
+    );
+
+    test(
+      'selectRelative in split view never binds both panes to the same tab',
+      () {
+        final tabs = ExplorerTabsController(_FakeFs());
+        tabs.onInit();
+        tabs.setSplitMode(ExplorerSplitMode.horizontal);
+
+        // With 2 tabs in split, selectRelative toggles pane focus.
+        expect(tabs.splitFocusSecond.value, isFalse);
+        tabs.selectRelative(1);
+        expect(tabs.splitFocusSecond.value, isTrue);
+        expect(tabs.activeTab.id, isNot(tabs.splitPartnerId.value));
+
+        // With 3 tabs, cycling skips over the partner tab. Add the third tab
+        // with pane one focused so it stays a regular tab instead of docking
+        // into pane two.
+        tabs.focusPane(second: false);
+        final int partnerId = tabs.splitPartnerId.value!;
+        final tab3 = tabs.addTab(path: '/tab3');
+        tabs.selectTab(0);
+        tabs.selectRelative(1);
+        expect(tabs.activeTab.id, isNot(partnerId));
+        expect(tabs.activeTab.id, tab3.id);
+      },
+    );
+
+    test('clipboard is shared across tabs', () {
+      // The app wires the tabs controller through Get, and the per-tab
+      // clipboard getters delegate to it; mirror that registration here.
       final tabs = ExplorerTabsController(_FakeFs());
       tabs.onInit();
-      tabs.setSplitMode(ExplorerSplitMode.horizontal);
-      final int partnerIdx = tabs.tabs.indexWhere(
-        (t) => t.id == tabs.splitPartnerId.value!,
+      Get.put<ExplorerTabsController>(tabs);
+      final tab1 = tabs.tabs.first;
+      final tab2 = tabs.addTab(path: '/tab2');
+
+      final entry = rust.FileEntry(
+        name: 'doc.txt',
+        path: '/home/doc.txt',
+        isDirectory: false,
+        isFile: true,
+        sizeBytes: BigInt.zero,
+        modifiedSeconds: 0,
       );
 
-      tabs.closeTab(partnerIdx);
-
-      expect(tabs.isSplit, isFalse);
-      expect(tabs.splitMode.value, ExplorerSplitMode.none);
-      expect(tabs.tabs.length, 1);
+      tab1.controller.copyToClipboard([entry]);
+      expect(tab2.controller.hasClipboard, isTrue);
+      expect(tab2.controller.clipboardEntries.single.path, '/home/doc.txt');
     });
 
     test('splitRatio clamps and resets', () {
@@ -280,44 +331,39 @@ void main() {
   });
 
   group('ExplorerTabBar widget', () {
-    testWidgets('renders tabs, adds tab via + button, and switches tab on tap', (
-      tester,
-    ) async {
-      final controller = Get.put(ExplorerTabsController(_FakeFs()));
+    testWidgets(
+      'renders tabs, adds tab via + button, and switches tab on tap',
+      (tester) async {
+        final controller = Get.put(ExplorerTabsController(_FakeFs()));
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Column(
-              children: const [
-                ExplorerTabBar(),
-              ],
-            ),
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: Column(children: const [ExplorerTabBar()])),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      // Initially 1 tab with title 'Home'
-      expect(find.text('Home'), findsOneWidget);
+        // Initially 1 tab with title 'Home'
+        expect(find.text('Home'), findsOneWidget);
 
-      // Find the "+" button and tap it
-      final plusButton = find.byTooltip('New tab (Ctrl+T)');
-      expect(plusButton, findsOneWidget);
+        // Find the "+" button and tap it
+        final plusButton = find.byTooltip('New tab (Ctrl+T)');
+        expect(plusButton, findsOneWidget);
 
-      await tester.tap(plusButton);
-      await tester.pumpAndSettle();
+        await tester.tap(plusButton);
+        await tester.pumpAndSettle();
 
-      // Now 2 tabs exist
-      expect(controller.tabs.length, 2);
-      expect(controller.activeIndex.value, 1);
+        // Now 2 tabs exist
+        expect(controller.tabs.length, 2);
+        expect(controller.activeIndex.value, 1);
 
-      // Tap first tab to switch back
-      await tester.tap(find.byKey(ValueKey(controller.tabs[0].id)));
-      await tester.pumpAndSettle();
+        // Tap first tab to switch back
+        await tester.tap(find.byKey(ValueKey(controller.tabs[0].id)));
+        await tester.pumpAndSettle();
 
-      expect(controller.activeIndex.value, 0);
-    });
+        expect(controller.activeIndex.value, 0);
+      },
+    );
 
     testWidgets('closes tab when clicking the close xmark button', (
       tester,
@@ -326,13 +372,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: Column(
-              children: const [
-                ExplorerTabBar(),
-              ],
-            ),
-          ),
+          home: Scaffold(body: Column(children: const [ExplorerTabBar()])),
         ),
       );
       await tester.pumpAndSettle();
@@ -358,13 +398,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: Column(
-              children: const [
-                ExplorerTabBar(),
-              ],
-            ),
-          ),
+          home: Scaffold(body: Column(children: const [ExplorerTabBar()])),
         ),
       );
       await tester.pumpAndSettle();

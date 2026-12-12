@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/painting.dart';
 import 'package:get/get.dart';
 
+import 'package:defile/src/rust/api/file_entry.dart' as rust;
+
 import '../services/file_system_service.dart';
 import 'file_explorer_controller.dart';
 import 'portal_pick_controller.dart';
@@ -65,6 +67,13 @@ class ExplorerTabsController extends GetxService {
   final RxDouble splitRatio = 0.5.obs;
 
   final List<ClosedTabState> _recentlyClosed = <ClosedTabState>[];
+
+  /// App-wide clipboard shared across all tabs and split panes.
+  final RxList<rust.FileEntry> clipboardEntries = <rust.FileEntry>[].obs;
+  final RxBool clipboardIsCut = false.obs;
+
+  /// App-wide undo stack shared across tabs.
+  final List<UndoEntry> undoStack = <UndoEntry>[];
 
   int _nextId = 0;
 
@@ -133,11 +142,13 @@ class ExplorerTabsController extends GetxService {
   void onClose() {
     for (final tab in tabs) {
       tab.controller.onDelete();
-      PaintingBinding.instance.imageCache.clear();
-      PaintingBinding.instance.imageCache.clearLiveImages();
     }
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
     tabs.clear();
     _recentlyClosed.clear();
+    clipboardEntries.clear();
+    undoStack.clear();
     super.onClose();
   }
 
@@ -386,14 +397,29 @@ class ExplorerTabsController extends GetxService {
   }
 
   /// Cycles between tabs. [delta] of `1` goes forward, `-1` backward, wrapping
-  /// around at both ends.
+  /// around at both ends. In split view, skips over the partner tab so both
+  /// panes never display the same tab.
   void selectRelative(int delta) {
     if (tabs.length < 2) return;
 
+    if (isSplit && tabs.length == 2) {
+      togglePaneFocus();
+      return;
+    }
+
     final int count = tabs.length;
-    final int next = (activeIndex.value + delta) % count;
-    activeIndex.value = next < 0 ? next + count : next;
-    splitFocusSecond.value = false;
+    final int? partnerId = isSplit ? splitPartnerId.value : null;
+    int candidate = activeIndex.value;
+
+    for (int step = 0; step < count; step++) {
+      candidate = (candidate + delta) % count;
+      if (candidate < 0) candidate += count;
+      if (partnerId == null || tabs[candidate].id != partnerId) {
+        activeIndex.value = candidate;
+        splitFocusSecond.value = false;
+        return;
+      }
+    }
   }
 
   void closeTab(int index) {
@@ -414,8 +440,6 @@ class ExplorerTabsController extends GetxService {
     }
 
     tab.controller.onDelete();
-    PaintingBinding.instance.imageCache.clear();
-    PaintingBinding.instance.imageCache.clearLiveImages();
 
     if (activeIndex.value > index) {
       activeIndex.value -= 1;
@@ -453,8 +477,6 @@ class ExplorerTabsController extends GetxService {
 
       final ExplorerTab tab = tabs.removeAt(i);
       tab.controller.onDelete();
-      PaintingBinding.instance.imageCache.clear();
-      PaintingBinding.instance.imageCache.clearLiveImages();
     }
 
     activeIndex.value = 0;
@@ -470,8 +492,6 @@ class ExplorerTabsController extends GetxService {
     for (int i = tabs.length - 1; i > index; i--) {
       final ExplorerTab tab = tabs.removeAt(i);
       tab.controller.onDelete();
-      PaintingBinding.instance.imageCache.clear();
-      PaintingBinding.instance.imageCache.clearLiveImages();
     }
 
     if (activeIndex.value > index) {

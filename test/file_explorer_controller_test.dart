@@ -106,6 +106,22 @@ class _MutableTreeFs extends FileSystemService {
   }
 }
 
+class _DelayedTreeFs extends FileSystemService {
+  _DelayedTreeFs(this.tree, this.delays);
+
+  final Map<String, List<rust.FileEntry>> tree;
+  final Map<String, Duration> delays;
+
+  @override
+  Future<List<rust.FileEntry>> listDirectory(String path) async {
+    final Duration? delay = delays[path];
+    if (delay != null) {
+      await Future<void>.delayed(delay);
+    }
+    return tree[path] ?? const <rust.FileEntry>[];
+  }
+}
+
 void main() {
   tearDown(Get.reset);
 
@@ -279,9 +295,7 @@ void main() {
       '/a': [_entryAt('a1', '/a/a1')],
       '/b': [_entryAt('b1', '/b/b1')],
     });
-    final controller = Get.put(
-      FileExplorerController(fs, initialPath: '/a'),
-    );
+    final controller = Get.put(FileExplorerController(fs, initialPath: '/a'));
     controller.setViewMode(ExplorerViewMode.columns);
 
     // Let the controller bootstrap itself into /a.
@@ -293,10 +307,10 @@ void main() {
     expect(controller.currentPath.value, '/a');
     // Parent column listed once and shows both siblings.
     expect(fs.readsOf('/'), 1);
-    expect(
-      controller.columnParentEntries.map((entry) => entry.name).toList(),
-      ['a', 'b'],
-    );
+    expect(controller.columnParentEntries.map((entry) => entry.name).toList(), [
+      'a',
+      'b',
+    ]);
 
     // Switching to the sibling folder keeps the same parent: no extra read,
     // and the parent entries object is left untouched.
@@ -307,10 +321,10 @@ void main() {
 
     expect(fs.readsOf('/'), 1);
     expect(fs.readsOf('/b'), 1);
-    expect(
-      controller.columnParentEntries.map((entry) => entry.name).toList(),
-      ['a', 'b'],
-    );
+    expect(controller.columnParentEntries.map((entry) => entry.name).toList(), [
+      'a',
+      'b',
+    ]);
   });
 
   testWidgets('re-selecting a folder reuses the preview cache', (tester) async {
@@ -388,10 +402,9 @@ void main() {
     });
     expect(fs.readsOf('/a'), 1);
     expect(fs.readsOf('/'), 1);
-    expect(
-      controller.columnParentEntries.map((entry) => entry.name).toList(),
-      ['a'],
-    );
+    expect(controller.columnParentEntries.map((entry) => entry.name).toList(), [
+      'a',
+    ]);
 
     // Descend once more: '/a' was seeded, so it is not read again either.
     await tester.runAsync(() async {
@@ -400,10 +413,9 @@ void main() {
     });
     expect(fs.readsOf('/a/b'), 1);
     expect(fs.readsOf('/a'), 1);
-    expect(
-      controller.columnParentEntries.map((entry) => entry.name).toList(),
-      ['b'],
-    );
+    expect(controller.columnParentEntries.map((entry) => entry.name).toList(), [
+      'b',
+    ]);
   });
 
   testWidgets('selecting a file previews it in the columns pane', (
@@ -456,10 +468,10 @@ void main() {
       await tester.runAsync(() => controller.loadDirectory('/dir'));
       // Pre-warm _visibleCache before the Obx mounts (mirrors switching back
       // to a tab, toggling split view, or ExplorerStatusBar mounting second).
-      expect(
-        controller.visibleEntries.map((e) => e.name).toList(),
-        ['alpha.txt', 'beta.txt'],
-      );
+      expect(controller.visibleEntries.map((e) => e.name).toList(), [
+        'alpha.txt',
+        'beta.txt',
+      ]);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -468,9 +480,7 @@ void main() {
               controller.currentPath.value;
               final entries = controller.visibleEntries;
               return Column(
-                children: [
-                  for (final entry in entries) Text(entry.name),
-                ],
+                children: [for (final entry in entries) Text(entry.name)],
               );
             }),
           ),
@@ -502,42 +512,100 @@ void main() {
     },
   );
 
-  testWidgets('rename and delete in one tab refresh sibling tabs in same folder', (
+  testWidgets(
+    'rename and delete in one tab refresh sibling tabs in same folder',
+    (tester) async {
+      final fs = _MutableTreeFs({
+        '/dir': [
+          _entryAt('one.txt', '/dir/one.txt'),
+          _entryAt('two.txt', '/dir/two.txt'),
+        ],
+      });
+      final tabs = Get.put(ExplorerTabsController(fs));
+      final tab1 = tabs.tabs.single;
+      await tester.runAsync(() => tab1.controller.loadDirectory('/dir'));
+
+      final tab2 = tabs.addTab(path: '/dir');
+      await tester.runAsync(() => tab2.controller.loadDirectory('/dir'));
+
+      final rust.FileEntry one = tab2.controller.entries.firstWhere(
+        (e) => e.name == 'one.txt',
+      );
+      await tester.runAsync(() => tab2.controller.renameEntry(one, 'uno.txt'));
+      await tester.pumpAndSettle();
+
+      expect(tab1.controller.visibleEntries.map((e) => e.name).toList(), [
+        'two.txt',
+        'uno.txt',
+      ]);
+
+      final rust.FileEntry two = tab2.controller.entries.firstWhere(
+        (e) => e.name == 'two.txt',
+      );
+      await tester.runAsync(() => tab2.controller.deletePermanently([two]));
+      await tester.pumpAndSettle();
+
+      expect(tab1.controller.visibleEntries.map((e) => e.name).toList(), [
+        'uno.txt',
+      ]);
+    },
+  );
+
+  testWidgets('slow directory load does not overwrite newer navigation', (
+    tester,
+  ) async {
+    final fs = _DelayedTreeFs(
+      {
+        '/slow': [_entryAt('stale.txt', '/slow/stale.txt')],
+        '/fast': [_entryAt('fresh.txt', '/fast/fresh.txt')],
+      },
+      {
+        '/slow': const Duration(milliseconds: 60),
+        '/fast': const Duration(milliseconds: 5),
+      },
+    );
+    final controller = Get.put(FileExplorerController(fs));
+
+    await tester.runAsync(() async {
+      final Future<void> slowFuture = controller.loadDirectory('/slow');
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      final Future<void> fastFuture = controller.loadDirectory('/fast');
+      await Future.wait([slowFuture, fastFuture]);
+    });
+
+    expect(controller.currentPath.value, '/fast');
+    expect(controller.entries.map((e) => e.name).toList(), ['fresh.txt']);
+    expect(controller.isLoading.value, isFalse);
+  });
+
+  testWidgets('columns preview column reloads after invalidation', (
     tester,
   ) async {
     final fs = _MutableTreeFs({
-      '/dir': [
-        _entryAt('one.txt', '/dir/one.txt'),
-        _entryAt('two.txt', '/dir/two.txt'),
-      ],
+      '/': [_entryAt('sub', '/sub', directory: true)],
+      '/sub': [_entryAt('old.txt', '/sub/old.txt')],
     });
-    final tabs = Get.put(ExplorerTabsController(fs));
-    final tab1 = tabs.tabs.single;
-    await tester.runAsync(() => tab1.controller.loadDirectory('/dir'));
+    final controller = Get.put(FileExplorerController(fs));
+    controller.setViewMode(ExplorerViewMode.columns);
 
-    final tab2 = tabs.addTab(path: '/dir');
-    await tester.runAsync(() => tab2.controller.loadDirectory('/dir'));
+    await tester.runAsync(() => controller.loadDirectory('/'));
+    await tester.pump();
 
-    final rust.FileEntry one = tab2.controller.entries.firstWhere(
-      (e) => e.name == 'one.txt',
-    );
-    await tester.runAsync(() => tab2.controller.renameEntry(one, 'uno.txt'));
-    await tester.pumpAndSettle();
+    controller.selectOnly(controller.entries.single);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
 
-    expect(
-      tab1.controller.visibleEntries.map((e) => e.name).toList(),
-      ['two.txt', 'uno.txt'],
-    );
+    expect(controller.columnPreviewEntries.map((e) => e.name).toList(), [
+      'old.txt',
+    ]);
 
-    final rust.FileEntry two = tab2.controller.entries.firstWhere(
-      (e) => e.name == 'two.txt',
-    );
-    await tester.runAsync(() => tab2.controller.deletePermanently([two]));
-    await tester.pumpAndSettle();
+    // Mutate '/sub' and invalidate its column listing cache.
+    fs.tree['/sub'] = [_entryAt('new.txt', '/sub/new.txt')];
+    controller.invalidateColumnListings(['/sub']);
+    await tester.runAsync(() => controller.refreshColumns(reload: false));
 
-    expect(
-      tab1.controller.visibleEntries.map((e) => e.name).toList(),
-      ['uno.txt'],
-    );
+    expect(controller.columnPreviewEntries.map((e) => e.name).toList(), [
+      'new.txt',
+    ]);
   });
 }

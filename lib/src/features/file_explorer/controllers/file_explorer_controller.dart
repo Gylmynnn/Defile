@@ -67,6 +67,7 @@ class FileExplorerController extends GetxController {
   Worker? _driveRevisionWorker;
 
   int _entriesRevision = 0;
+  int _directoryLoadGeneration = 0;
   bool _systemStateSeeded = false;
   List<rust.FileEntry>? _visibleCache;
   int _visibleCacheRevision = -1;
@@ -135,15 +136,29 @@ class FileExplorerController extends GetxController {
   List<rust.FileEntry> _selectionSnapshot = const <rust.FileEntry>[];
 
   List<rust.FileEntry> get selectionSnapshot => _selectionSnapshot;
-  final RxList<rust.FileEntry> clipboardEntries = <rust.FileEntry>[].obs;
-  final RxBool clipboardIsCut = false.obs;
+  final RxList<rust.FileEntry> _localClipboardEntries = <rust.FileEntry>[].obs;
+  final RxBool _localClipboardIsCut = false.obs;
   final RxString terminal = ''.obs;
   final RxList<String> availableTerminals = <String>[].obs;
 
   final Rxn<rust.FileEntry> previewFile = Rxn();
 
   /// Reversible actions (rename/move/trash) applied with `Ctrl+Z`, newest last.
-  final List<UndoEntry> _undoStack = <UndoEntry>[];
+  final List<UndoEntry> _localUndoStack = <UndoEntry>[];
+
+  RxList<rust.FileEntry> get clipboardEntries =>
+      Get.isRegistered<ExplorerTabsController>()
+      ? Get.find<ExplorerTabsController>().clipboardEntries
+      : _localClipboardEntries;
+
+  RxBool get clipboardIsCut => Get.isRegistered<ExplorerTabsController>()
+      ? Get.find<ExplorerTabsController>().clipboardIsCut
+      : _localClipboardIsCut;
+
+  List<UndoEntry> get _undoStack => Get.isRegistered<ExplorerTabsController>()
+      ? Get.find<ExplorerTabsController>().undoStack
+      : _localUndoStack;
+
   bool get canUndo => _undoStack.isNotEmpty;
 
   /// Whether THIS pane's own preview panel is open (split view). Independent
@@ -209,9 +224,19 @@ class FileExplorerController extends GetxController {
 
   @override
   void onClose() {
+    _directoryLoadGeneration++;
+    _placesGeneration++;
+    _columnParentGeneration++;
+    _columnPreviewGeneration++;
+    _pathSearchGeneration++;
     _driveRevisionWorker?.dispose();
     _pathSearchTimer?.cancel();
     _columnPreviewDebounce?.cancel();
+    _columnListings.clear();
+    _visibleCache = null;
+    _breadcrumbsCache = null;
+    _localClipboardEntries.clear();
+    _localUndoStack.clear();
     searchFocusNode.dispose();
     keyboardFocusNode.dispose();
     super.onClose();
