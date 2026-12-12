@@ -15,6 +15,7 @@ import '../../../../theme/app_theme.dart';
 import '../../controllers/file_explorer_controller.dart';
 import '../../services/font_service.dart';
 import '../../services/theme_service.dart';
+import '../../utils/album_art.dart';
 import '../../utils/code_highlighter.dart';
 import '../../utils/file_types.dart';
 import '../../utils/formatters.dart';
@@ -378,8 +379,12 @@ class PreviewContent extends StatelessWidget {
       return _ImagePreview(file: file);
     }
 
-    if (isAudioFile(file.name) || isVideoFile(file.name)) {
-      return _MediaPlaceholder(isVideo: isVideoFile(file.name));
+    if (isAudioFile(file.name)) {
+      return _AudioPreview(file: file);
+    }
+
+    if (isVideoFile(file.name)) {
+      return _MediaPlaceholder(isVideo: true);
     }
 
     if (isTextFile(file.name)) {
