@@ -21,7 +21,12 @@ import 'explorer_scope.dart';
 import 'hover_region.dart';
 
 class AppSidebar extends StatelessWidget {
-  const AppSidebar({super.key, this.controller, this.collapsed = false});
+  const AppSidebar({
+    super.key,
+    this.controller,
+    this.collapsed = false,
+    this.portalMode = false,
+  });
 
   final FileExplorerController? controller;
 
@@ -29,10 +34,15 @@ class AppSidebar extends StatelessWidget {
   /// labels) so collapsing the sidebar keeps quick access reachable.
   final bool collapsed;
 
+  /// Streamlined locations mode for the portal file chooser: omits the "Defile"
+  /// brand header, Trash, tab actions, and empty favorites dropzone.
+  final bool portalMode;
+
   FileExplorerController _getController(BuildContext context) =>
       controller ?? ExplorerScope.of(context);
 
   void _openPlaceInNewTab(rust_system.Place place) {
+    if (portalMode) return;
     if (Get.isRegistered<ExplorerTabsController>()) {
       final tabs = Get.find<ExplorerTabsController>();
       if (place.kind == rust_system.PlaceKind.recent) {
@@ -53,13 +63,14 @@ class AppSidebar extends StatelessWidget {
     if (place.kind == rust_system.PlaceKind.network) return;
 
     final List<ContextMenuEntry> entries = <ContextMenuEntry>[
-      ContextMenuActionEntry(
-        ContextMenuAction(
-          icon: Icons.tab,
-          label: 'Open in New Tab',
-          onSelected: () => _openPlaceInNewTab(place),
+      if (!portalMode)
+        ContextMenuActionEntry(
+          ContextMenuAction(
+            icon: Icons.tab,
+            label: 'Open in New Tab',
+            onSelected: () => _openPlaceInNewTab(place),
+          ),
         ),
-      ),
     ];
 
     final DriveService? drives = _driveService;
@@ -67,7 +78,7 @@ class AppSidebar extends StatelessWidget {
       final bool canUnmount = drives.canUnmount(place.path);
       final bool removable = drives.isRemovable(place.path);
 
-      if (canUnmount || removable) {
+      if ((canUnmount || removable) && entries.isNotEmpty) {
         entries.add(ContextMenuSeparator());
       }
       if (canUnmount) {
@@ -76,9 +87,7 @@ class AppSidebar extends StatelessWidget {
             ContextMenuAction(
               icon: CupertinoIcons.xmark_circle,
               label: 'Unmount',
-              onSelected: () => _runDriveCommand(
-                drives.unmount(place.path),
-              ),
+              onSelected: () => _runDriveCommand(drives.unmount(place.path)),
             ),
           ),
         );
@@ -89,20 +98,15 @@ class AppSidebar extends StatelessWidget {
             ContextMenuAction(
               icon: CupertinoIcons.eject,
               label: 'Eject',
-              onSelected: () => _runDriveCommand(
-                drives.eject(place.path),
-              ),
+              onSelected: () => _runDriveCommand(drives.eject(place.path)),
             ),
           ),
         );
       }
     }
 
-    showAppContextMenu(
-      context: context,
-      position: position,
-      entries: entries,
-    );
+    if (entries.isEmpty) return;
+    showAppContextMenu(context: context, position: position, entries: entries);
   }
 
   DriveService? get _driveService =>
@@ -130,18 +134,20 @@ class AppSidebar extends StatelessWidget {
     return [
       Obx(() {
         final List<String> paths = favorites.paths.toList(growable: false);
+        if (portalMode && paths.isEmpty) return const SizedBox.shrink();
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const _RailGroupDivider(),
-            _FavoritesDropZone(
-              onDirectories: (dropped) => _addFavorites(favorites, dropped),
-              builder: (context, hovering) => _FavoritesRailHeader(
-                dropping: hovering,
-                empty: paths.isEmpty,
+            if (!portalMode)
+              _FavoritesDropZone(
+                onDirectories: (dropped) => _addFavorites(favorites, dropped),
+                builder: (context, hovering) => _FavoritesRailHeader(
+                  dropping: hovering,
+                  empty: paths.isEmpty,
+                ),
               ),
-            ),
             for (final path in paths)
               _favoriteTile(context, c, favorites, path),
           ],
@@ -159,28 +165,34 @@ class AppSidebar extends StatelessWidget {
   ) {
     return Obx(() {
       final List<String> paths = favorites.paths.toList(growable: false);
+      if (portalMode && paths.isEmpty) return const SizedBox.shrink();
 
       return _section(
         context,
         <Widget>[
-          // The drop placeholder stays pinned above the pinned folders, so
-          // adding another favorite is always one drag away.
-          _FavoritesDropZone(
-            onDirectories: (dropped) => _addFavorites(favorites, dropped),
-            builder: (context, hovering) =>
-                _FavoritesEmptyTile(dropping: hovering),
-          ),
-          for (final path in paths)
-            _favoriteTile(context, c, favorites, path),
+          if (!portalMode)
+            // The drop placeholder stays pinned above the pinned folders, so
+            // adding another favorite is always one drag away.
+            _FavoritesDropZone(
+              onDirectories: (dropped) => _addFavorites(favorites, dropped),
+              builder: (context, hovering) =>
+                  _FavoritesEmptyTile(dropping: hovering),
+            ),
+          for (final path in paths) _favoriteTile(context, c, favorites, path),
         ],
-        header: _FavoritesDropZone(
-          onDirectories: (dropped) => _addFavorites(favorites, dropped),
-          builder: (context, hovering) => _SidebarGroupLabel(
-            'Favorites',
-            icon: CupertinoIcons.heart_fill,
-            dropping: hovering,
-          ),
-        ),
+        header: portalMode
+            ? const _SidebarGroupLabel(
+                'Favorites',
+                icon: CupertinoIcons.heart_fill,
+              )
+            : _FavoritesDropZone(
+                onDirectories: (dropped) => _addFavorites(favorites, dropped),
+                builder: (context, hovering) => _SidebarGroupLabel(
+                  'Favorites',
+                  icon: CupertinoIcons.heart_fill,
+                  dropping: hovering,
+                ),
+              ),
       );
     });
   }
@@ -240,13 +252,14 @@ class AppSidebar extends StatelessWidget {
             onSelected: () => c.openPlace(place),
           ),
         ),
-        ContextMenuActionEntry(
-          ContextMenuAction(
-            icon: Icons.tab,
-            label: 'Open in New Tab',
-            onSelected: () => _openPlaceInNewTab(place),
+        if (!portalMode)
+          ContextMenuActionEntry(
+            ContextMenuAction(
+              icon: Icons.tab,
+              label: 'Open in New Tab',
+              onSelected: () => _openPlaceInNewTab(place),
+            ),
           ),
-        ),
         ContextMenuSeparator(),
         ContextMenuActionEntry(
           ContextMenuAction(
@@ -266,10 +279,7 @@ class AppSidebar extends StatelessWidget {
     final List<String> added = await favorites.addAll(paths);
 
     if (added.isEmpty) {
-      showAppToast(
-        title: 'Favorites',
-        message: 'Already in Favorites.',
-      );
+      showAppToast(title: 'Favorites', message: 'Already in Favorites.');
       return;
     }
 
@@ -310,25 +320,42 @@ class AppSidebar extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _SidebarHeader(collapsed: collapsed),
+            if (!portalMode) _SidebarHeader(collapsed: collapsed),
             Expanded(
               child: Obx(() {
+                final List<rust_system.Place> quickPlaces = portalMode
+                    ? c.quickPlaces
+                          .where(
+                            (place) => place.kind == rust_system.PlaceKind.home,
+                          )
+                          .toList(growable: false)
+                    : c.quickPlaces;
+
                 return ScrollConfiguration(
                   // Scrollable, but without the desktop scrollbar chrome.
-                  behavior: ScrollConfiguration.of(
-                    context,
-                  ).copyWith(scrollbars: false),
+                  behavior: ScrollConfiguration.of(context)
+                      .copyWith(scrollbars: false),
                   child: ListView(
-                    padding: const EdgeInsets.only(top: 2, bottom: 12),
+                    padding: EdgeInsets.only(
+                      top: portalMode ? 6 : 2,
+                      bottom: 12,
+                    ),
                     children: [
-                      if (collapsed) ...[
-                        for (final place in c.quickPlaces)
+                      if (portalMode) ...[
+                        // The chooser needs only Home and the Places folders;
+                        // section titles and dividers are dropped entirely.
+                        for (final place in quickPlaces)
+                          _placeTile(context, c, place, icon: placeIcon(place)),
+                        for (final place in c.folderPlaces)
                           _placeTile(
                             context,
                             c,
                             place,
-                            icon: placeIcon(place),
+                            icon: folderPlaceIcon(place),
                           ),
+                      ] else if (collapsed) ...[
+                        for (final place in quickPlaces)
+                          _placeTile(context, c, place, icon: placeIcon(place)),
                         if (favorites != null)
                           ..._favoritesSection(context, c, favorites),
                         if (c.folderPlaces.isNotEmpty) ...[
@@ -347,35 +374,27 @@ class AppSidebar extends StatelessWidget {
                             _driveTile(context, c, place),
                         ],
                       ] else ...[
-                        _section(
-                          context,
-                          <Widget>[
-                            for (final place in c.quickPlaces)
+                        _section(context, <Widget>[
+                          for (final place in quickPlaces)
+                            _placeTile(
+                              context,
+                              c,
+                              place,
+                              icon: placeIcon(place),
+                            ),
+                        ], header: const _SidebarGroupLabel('Quick Access')),
+                        if (favorites != null)
+                          _favoritesExpandedSection(context, c, favorites),
+                        if (c.folderPlaces.isNotEmpty)
+                          _section(context, <Widget>[
+                            for (final place in c.folderPlaces)
                               _placeTile(
                                 context,
                                 c,
                                 place,
-                                icon: placeIcon(place),
+                                icon: folderPlaceIcon(place),
                               ),
-                          ],
-                          header: const _SidebarGroupLabel('Quick Access'),
-                        ),
-                        if (favorites != null)
-                          _favoritesExpandedSection(context, c, favorites),
-                        if (c.folderPlaces.isNotEmpty)
-                          _section(
-                            context,
-                            <Widget>[
-                              for (final place in c.folderPlaces)
-                                _placeTile(
-                                  context,
-                                  c,
-                                  place,
-                                  icon: folderPlaceIcon(place),
-                                ),
-                            ],
-                            header: const _SidebarGroupLabel('Places'),
-                          ),
+                          ], header: const _SidebarGroupLabel('Places')),
                         if (c.drivePlaces.isNotEmpty)
                           _section(
                             context,
@@ -384,6 +403,7 @@ class AppSidebar extends StatelessWidget {
                                 _driveTile(context, c, place),
                             ],
                             header: const _SidebarGroupLabel('Drives'),
+                            bordered: true,
                           ),
                       ],
                     ],
@@ -397,23 +417,27 @@ class AppSidebar extends StatelessWidget {
     });
   }
 
-  /// Wraps a sidebar section's entries in a subtle bordered card. An optional
-  /// [header] (the group label with its divider) is kept outside the border.
-  /// An empty section draws nothing at all, header included.
+  /// Wraps a sidebar section's entries in a card. An optional [header] (the
+  /// group label with its divider) is kept outside the border. Only [bordered]
+  /// sections (Drives) draw the subtle rounded outline; the rest sit flat. An
+  /// empty section draws nothing at all, header included.
   Widget _section(
     BuildContext context,
     List<Widget> children, {
     Widget? header,
+    bool bordered = false,
   }) {
     if (children.isEmpty) return const SizedBox.shrink();
 
     final Widget card = Container(
       margin: EdgeInsets.fromLTRB(8, header == null ? 4 : 0, 8, 4),
       padding: const EdgeInsets.symmetric(vertical: 2),
-      decoration: BoxDecoration(
-        border: Border.all(color: context.colors.divider),
-        borderRadius: BorderRadius.circular(8),
-      ),
+      decoration: bordered
+          ? BoxDecoration(
+              border: Border.all(color: context.colors.divider),
+              borderRadius: BorderRadius.circular(8),
+            )
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: children,
@@ -449,7 +473,9 @@ class AppSidebar extends StatelessWidget {
       dropping: dropping,
       onTap: () => c.openPlace(place),
       onMiddleClick: () => _openPlaceInNewTab(place),
-      onSecondaryTap: (pos) => _showPlaceMenu(context, place, pos),
+      onSecondaryTap: portalMode
+          ? null
+          : (pos) => _showPlaceMenu(context, place, pos),
     );
 
     if (!_acceptsDrop(place)) return tile(false);
@@ -467,7 +493,12 @@ class AppSidebar extends StatelessWidget {
     // `driveUsages[...]` (or `isPlaceActive`) inside it would never subscribe
     // the sidebar — the tile would keep showing just the name until some
     // unrelated rebuild.
-    final rust_system.DiskUsage? usage = c.driveUsages[place.path];
+    final bool showUsage =
+        !Get.isRegistered<ThemeService>() ||
+        Get.find<ThemeService>().showDriveUsage.value;
+    final rust_system.DiskUsage? usage = showUsage
+        ? c.driveUsages[place.path]
+        : null;
     final bool active = c.isPlaceActive(place);
 
     return _dropTarget(
@@ -576,11 +607,7 @@ class _RailGroupDivider extends StatelessWidget {
 }
 
 class _SidebarGroupLabel extends StatelessWidget {
-  const _SidebarGroupLabel(
-    this.label, {
-    this.dropping = false,
-    this.icon,
-  });
+  const _SidebarGroupLabel(this.label, {this.dropping = false, this.icon});
 
   final String label;
   final bool dropping;
@@ -897,9 +924,9 @@ class _FavoritesDropZoneState extends State<_FavoritesDropZone> {
       if (local is List) paths.addAll(local.whereType<String>());
     }
 
-    return entriesFromLocalData(
-      paths,
-    ).where((entry) => entry.isDirectory).toList();
+    return entriesFromLocalData(paths)
+        .where((entry) => entry.isDirectory)
+        .toList();
   }
 
   @override
@@ -920,9 +947,9 @@ class _FavoritesDropZoneState extends State<_FavoritesDropZone> {
       onPerformDrop: (PerformDropEvent event) async {
         if (_hovering) setState(() => _hovering = false);
 
-        final List<String> paths = _directories(
-          event.session,
-        ).map((entry) => entry.path).toList();
+        final List<String> paths = _directories(event.session)
+            .map((entry) => entry.path)
+            .toList();
         if (paths.isNotEmpty) await widget.onDirectories(paths);
       },
       child: widget.builder(context, _hovering),
