@@ -319,8 +319,7 @@ extension _SettingsSections on _SettingsDialogState {
                     'Animate the sidebar and popups when they open and close.',
                 control: _CustomSwitch(
                   value: enabled,
-                  onChanged: (val) =>
-                      _themeService.animationsEnabled.value = val,
+                  onChanged: _themeService.setAnimationsEnabled,
                 ),
               );
             }),
@@ -460,19 +459,26 @@ extension _SettingsSections on _SettingsDialogState {
                 );
               }),
             _CustomDivider(),
-            _CustomSettingRow(
-              title: 'Show storage usage bar',
-              subtitle: 'Display total and available capacity bars underneath mounted drives.',
-              control: _CustomSwitch(value: true, onChanged: (_) {}),
-            ),
+            Obx(() {
+              return _CustomSettingRow(
+                title: 'Show storage usage bar',
+                subtitle:
+                    'Display total and available capacity bars underneath mounted drives.',
+                control: _CustomSwitch(
+                  value: _themeService.showDriveUsage.value,
+                  onChanged: _themeService.setShowDriveUsage,
+                ),
+              );
+            }),
             _CustomDivider(),
             Obx(() {
               return _CustomSettingRow(
                 title: 'Show preview panel',
-                subtitle: 'Display file preview in right sidebar when selecting files.',
+                subtitle:
+                    'Display file preview in right sidebar when selecting files.',
                 control: _CustomSwitch(
                   value: _themeService.previewEnabled.value,
-                  onChanged: (val) => _themeService.previewEnabled.value = val,
+                  onChanged: _themeService.setPreviewEnabled,
                 ),
               );
             }),
@@ -587,14 +593,17 @@ extension _SettingsSections on _SettingsDialogState {
               ),
               _CustomDivider(),
             ],
-            _CustomSettingRow(
-              title: 'Confirm before moving to trash',
-              subtitle: 'Show a confirmation alert before moving selected files to trash.',
-              control: _CustomSwitch(
-                value: _confirmTrash,
-                onChanged: (val) => _update(() => _confirmTrash = val),
-              ),
-            ),
+            Obx(() {
+              return _CustomSettingRow(
+                title: 'Confirm before moving to trash',
+                subtitle:
+                    'Show a confirmation alert before moving selected files to trash.',
+                control: _CustomSwitch(
+                  value: _themeService.confirmTrash.value,
+                  onChanged: _themeService.setConfirmTrash,
+                ),
+              );
+            }),
             _CustomDivider(),
             Obx(() {
               final selected = controller?.terminal.value ?? '';

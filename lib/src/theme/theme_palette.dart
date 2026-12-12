@@ -1,9 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-/// A complete base color scheme used to theme the whole application shell.
 @immutable
 class ThemePalette {
-  const ThemePalette({
+  const new({
     required this.id,
     required this.label,
     required this.window,
@@ -107,11 +106,9 @@ class ThemePalette {
   final Color scrollbar;
 }
 
-/// A selectable highlight color. Selection tints are derived from the accent
-/// and the active base palette at runtime.
 @immutable
 class AccentPreset {
-  const AccentPreset({
+  const new({
     required this.id,
     required this.label,
     required this.color,

@@ -144,9 +144,6 @@ class _SettingsDialogState extends State<SettingsDialog> {
   String _themeQuery = '';
   String _fontQuery = '';
 
-  // Setting states
-  bool _confirmTrash = true;
-
   // Default file manager state (Linux). Null = unknown / unsupported.
   final DefaultFileManagerService _defaultFileManagerService =
       DefaultFileManagerService();
@@ -255,6 +252,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
 
     _update(() => _checkingDefaultManager = true);
     final String? current = await _defaultFileManagerService.queryDefault();
+    if (!mounted) return;
     _update(() {
       _checkingDefaultManager = false;
       _currentDefaultManager = current;
@@ -266,6 +264,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
   Future<void> _setDefaultFileManager() async {
     try {
       await _defaultFileManagerService.setAsDefault();
+      if (!mounted) return;
       _update(() => _isDefaultFileManager = true);
       showAppToast(
         title: 'Default file manager',
@@ -279,7 +278,9 @@ class _SettingsDialogState extends State<SettingsDialog> {
         variant: AppToastVariant.error,
       );
     } finally {
-      await _refreshDefaultFileManagerStatus();
+      if (mounted) {
+        await _refreshDefaultFileManagerStatus();
+      }
     }
   }
 
@@ -303,6 +304,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
           variant: AppToastVariant.success,
         );
       }
+      if (!mounted) return;
       _update(() => _isPortalRegistered = enable);
     } catch (error) {
       showAppToast(
@@ -311,7 +313,9 @@ class _SettingsDialogState extends State<SettingsDialog> {
         variant: AppToastVariant.error,
       );
     } finally {
-      _update(() => _portalBusy = false);
+      if (mounted) {
+        _update(() => _portalBusy = false);
+      }
     }
   }
 
@@ -323,7 +327,10 @@ class _SettingsDialogState extends State<SettingsDialog> {
     super.dispose();
   }
 
-  void _update(VoidCallback fn) => setState(fn);
+  void _update(VoidCallback fn) {
+    if (!mounted) return;
+    setState(fn);
+  }
 
   void _onSearchChanged(String value) {
     setState(() {

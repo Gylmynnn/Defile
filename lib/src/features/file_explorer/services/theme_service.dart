@@ -1,18 +1,26 @@
+import 'dart:async';
+
 import 'package:defile/src/rust/api/appearance.dart' as rust;
+import 'package:defile/src/rust/api/system.dart' as rust_system;
 import 'package:defile/src/theme/theme_palette.dart';
 import 'package:get/get.dart';
 
 /// Owns the selected base color theme and accent color, persists them, and
 /// applies the resulting [AppThemeColors] + [ThemeData] to the running app.
 class ThemeService extends GetxService {
+  static const String _animationsKey = 'smooth-animations';
+  static const String _previewEnabledKey = 'preview-enabled';
+  static const String _showDriveUsageKey = 'show-drive-usage';
+  static const String _confirmTrashKey = 'confirm-trash';
+
   final RxString baseThemeId = AppPalettes.defile.id.obs;
   final RxString accentId = AppAccents.amber.id.obs;
   final RxDouble uiScale = 1.0.obs;
 
-  // ponytail: in-memory only. Add a rust getter/setter (like uiScale) if it
-  // needs to survive restarts.
   final RxBool animationsEnabled = true.obs;
   final RxBool previewEnabled = false.obs;
+  final RxBool showDriveUsage = true.obs;
+  final RxBool confirmTrash = false.obs;
   final RxDouble previewWidth = 320.0.obs;
 
   /// Height of the bottom preview strip used in vertical split view.
@@ -73,7 +81,48 @@ class ThemeService extends GetxService {
           }
         } catch (_) {}
       }(),
+      _loadBoolSetting(_animationsKey, animationsEnabled),
+      _loadBoolSetting(_previewEnabledKey, previewEnabled),
+      _loadBoolSetting(_showDriveUsageKey, showDriveUsage),
+      _loadBoolSetting(_confirmTrashKey, confirmTrash),
     ]);
+  }
+
+  Future<void> _loadBoolSetting(String key, RxBool target) async {
+    try {
+      final String raw = await rust_system.getViewSetting(key: key);
+      if (raw.isNotEmpty) target.value = raw == 'true';
+    } catch (_) {}
+  }
+
+  Future<void> _persistBoolSetting(String key, bool value) async {
+    try {
+      await rust_system.setViewSetting(key: key, value: '$value');
+    } catch (_) {}
+  }
+
+  void setAnimationsEnabled(bool value) {
+    if (animationsEnabled.value == value) return;
+    animationsEnabled.value = value;
+    unawaited(_persistBoolSetting(_animationsKey, value));
+  }
+
+  void setPreviewEnabled(bool value) {
+    if (previewEnabled.value == value) return;
+    previewEnabled.value = value;
+    unawaited(_persistBoolSetting(_previewEnabledKey, value));
+  }
+
+  void setShowDriveUsage(bool value) {
+    if (showDriveUsage.value == value) return;
+    showDriveUsage.value = value;
+    unawaited(_persistBoolSetting(_showDriveUsageKey, value));
+  }
+
+  void setConfirmTrash(bool value) {
+    if (confirmTrash.value == value) return;
+    confirmTrash.value = value;
+    unawaited(_persistBoolSetting(_confirmTrashKey, value));
   }
 
   Future<void> setBaseTheme(String id) async {

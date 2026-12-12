@@ -10,12 +10,9 @@ class IconThemeService extends GetxService {
 
   final Map<String, Future<Uint8List?>> _pending = {};
   final Map<String, Uint8List?> _resolved = {};
+  int _themeGeneration = 0;
 
   Future<void> init() async {
-    // Only the active theme name is needed to resolve icons. The theme list
-    // (and its 16-theme preview warm-up, ~100 ms of Rust SVG rendering)
-    // belongs to the Settings appearance section, which refreshes on first
-    // open when the list is still empty.
     try {
       themeName.value = await rust.getIconTheme();
     } catch (_) {
@@ -23,10 +20,6 @@ class IconThemeService extends GetxService {
     }
   }
 
-  /// Preload the folder previews shown in Settings > Appearance so the theme
-  /// list paints instantly on first open instead of popping in. Sizes cover
-  /// the 18px row thumbnail at common device pixel ratios (1x, 1.25x, 1.5x,
-  /// 2x); the list looks up `(18 * dpr).round()`.
   void _warmPreviews() {
     const List<String> names = ['folder', 'inode-directory'];
     for (final theme in themes.take(16)) {
@@ -46,6 +39,7 @@ class IconThemeService extends GetxService {
   }
 
   Future<void> setTheme(String name) async {
+    _themeGeneration++;
     themeName.value = name;
     _pending.clear();
     _resolved.clear();
@@ -79,24 +73,36 @@ class IconThemeService extends GetxService {
       return Future<Uint8List?>.value();
     }
 
+    if (_resolved.containsKey(key)) {
+      return Future<Uint8List?>.value(_resolved[key]);
+    }
+
+    final int generation = _themeGeneration;
+    final String activeTheme = theme ?? themeName.value;
+
     return _pending.putIfAbsent(key, () async {
       Uint8List? bytes;
 
       try {
         bytes = await rust.iconPng(
-          theme: theme ?? themeName.value,
+          theme: activeTheme,
           iconNames: iconNames,
           size: pixelSize,
         );
       } catch (_) {
         bytes = null;
+      } finally {
+        _pending.remove(key);
+      }
+
+      if (theme == null && generation != _themeGeneration) {
+        return bytes;
       }
 
       if (_resolved.length >= 128) {
         final List<String> toEvict = _resolved.keys.take(32).toList();
         for (final k in toEvict) {
           _resolved.remove(k);
-          _pending.remove(k);
         }
       }
 

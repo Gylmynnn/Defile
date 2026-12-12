@@ -12,10 +12,6 @@ class FontService extends GetxService {
     } catch (_) {
       fontFamily.value = '';
     }
-
-    // The full font list is only needed by the Settings font picker, which
-    // refreshes it on first open when the list is still empty — enumerating
-    // every system font here would slow each startup for nothing.
   }
 
   Future<void> refreshFonts() async {

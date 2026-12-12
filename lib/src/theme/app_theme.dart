@@ -2,12 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'theme_palette.dart';
 
-/// Active application colors. The concrete values are resolved at runtime from
-/// the selected [ThemePalette] and [AccentPreset] so that switching themes
-/// updates every widget that reads these getters.
 @immutable
 class AppThemeColors extends ThemeExtension<AppThemeColors> {
-  const AppThemeColors({required this.palette, required this.accentPreset});
+  const new({required this.palette, required this.accentPreset});
 
   final ThemePalette palette;
   final AccentPreset accentPreset;
