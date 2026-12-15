@@ -172,8 +172,12 @@ class _ExplorerToolbarState extends State<ExplorerToolbar> {
             return _ToolbarIconButton(
               icon: active ? CupertinoIcons.book_solid : CupertinoIcons.book,
               tooltip: active
-                  ? (compact ? "Hide this pane's preview" : 'Hide preview')
-                  : (compact ? "Show this pane's preview" : 'Show preview'),
+                  ? (compact
+                        ? "Hide this pane's preview"
+                        : 'Hide preview (Space)')
+                  : (compact
+                        ? "Show this pane's preview"
+                        : 'Show preview (Space)'),
               active: active,
               onTap: compact
                   ? () => controller.panePreviewEnabled.value =

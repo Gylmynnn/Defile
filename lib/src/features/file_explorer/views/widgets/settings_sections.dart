@@ -656,6 +656,7 @@ extension _SettingsSections on _SettingsDialogState {
   Widget _buildHotkeysSection() {
     const shortcuts = [
       ('Toggle sidebar', 'Ctrl + B'),
+      ('Toggle preview panel', 'Space'),
       ('Search files in directory', 'Ctrl + F'),
       ('Focus search with keyboard', '/'),
       ('Close search', 'Esc'),

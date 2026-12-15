@@ -1242,6 +1242,13 @@ class _EntryContentState extends State<_EntryContentArea> {
       return KeyEventResult.ignored;
     }
 
+    // Plain Space toggles the preview pane, matching the toolbar button. When
+    // split, only the focused pane's preview flips.
+    if (key == LogicalKeyboardKey.space) {
+      _togglePreviewPanel();
+      return KeyEventResult.handled;
+    }
+
     // Miller columns behave like yazi: Left/Right walk the folder tree while
     // Up/Down move the cursor inside the active column.
     if (controller.isColumnsLayout) {
@@ -1557,6 +1564,19 @@ class _EntryContentState extends State<_EntryContentArea> {
   void _toggleSidebar() {
     if (_keyboardBlocked) return;
     controller.toggleSidebar();
+  }
+
+  void _togglePreviewPanel() {
+    if (_keyboardBlocked || widget.portalMode) return;
+    if (Get.isRegistered<ExplorerTabsController>() &&
+        Get.find<ExplorerTabsController>().isSplit) {
+      controller.panePreviewEnabled.value =
+          !controller.panePreviewEnabled.value;
+      return;
+    }
+    if (!Get.isRegistered<ThemeService>()) return;
+    final ThemeService theme = Get.find<ThemeService>();
+    theme.setPreviewEnabled(!theme.previewEnabled.value);
   }
 
   void _toggleHiddenFiles() {
