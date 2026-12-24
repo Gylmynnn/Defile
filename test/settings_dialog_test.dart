@@ -17,6 +17,13 @@ class _EmptyFs extends FileSystemService {
       const <rust.FileEntry>[];
 }
 
+/// Keeps the icon picker test offline: opening the popup must not scan the
+/// system for icon themes in the fake-async test zone.
+class _TestIconThemeService extends IconThemeService {
+  @override
+  Future<void> refreshThemes() async {}
+}
+
 void main() {
   setUpAll(() async {
     await RustLib.init(
@@ -146,6 +153,67 @@ void main() {
         reason: 'The $label section should open scrolled to the top.',
       );
     }
+  });
+
+  testWidgets('Appearance opens font and icon pickers as separate popups', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    Get.put<IconThemeService>(_TestIconThemeService());
+    Get.put(FontService());
+    Get.put(ThemeService());
+    Get.find<FontService>().fonts.assignAll(<String>['Inter']);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: Get.key,
+        home: const Scaffold(body: SettingsDialog()),
+      ),
+    );
+
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+
+    // The long picker lists are gone from Appearance; only compact rows stay.
+    expect(find.text('Scan fonts'), findsNothing);
+    expect(find.text('Search fonts...'), findsNothing);
+    expect(find.text('Scan themes'), findsNothing);
+    expect(find.text('Search icon themes...'), findsNothing);
+
+    final Finder iconButton = find.byKey(
+      const ValueKey<String>('open-icon-theme-picker'),
+    );
+    final Finder fontButton = find.byKey(
+      const ValueKey<String>('open-font-picker'),
+    );
+    expect(iconButton, findsOneWidget);
+    expect(fontButton, findsOneWidget);
+
+    await tester.tap(iconButton);
+    await tester.pumpAndSettle();
+    expect(find.byType(IconThemePickerDialog), findsOneWidget);
+    expect(find.text('Scan themes'), findsOneWidget);
+    expect(find.text('Search icon themes...'), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(IconThemePickerDialog),
+        matching: find.byIcon(Icons.close),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(IconThemePickerDialog), findsNothing);
+
+    await tester.ensureVisible(fontButton);
+    await tester.pumpAndSettle();
+    await tester.tap(fontButton);
+    await tester.pumpAndSettle();
+    expect(find.byType(FontPickerDialog), findsOneWidget);
+    expect(find.text('Scan fonts'), findsOneWidget);
+    expect(find.text('Search fonts...'), findsOneWidget);
   });
 
   testWidgets('Interface section exposes sort and hidden-file controls', (

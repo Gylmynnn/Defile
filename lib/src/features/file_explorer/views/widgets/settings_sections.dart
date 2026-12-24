@@ -107,22 +107,17 @@ extension _SettingsSections on _SettingsDialogState {
                     ),
                     const SizedBox(width: 8),
                     _CustomButton(
-                      label: 'Scan themes',
-                      onTap: _iconService.refreshThemes,
+                      key: const ValueKey<String>('open-icon-theme-picker'),
+                      label: 'Change...',
+                      onTap: () => showAppDialog<void>(
+                        builder: (BuildContext _) =>
+                            const IconThemePickerDialog(),
+                      ),
                     ),
                   ],
                 ),
               );
             }),
-            _CustomDivider(),
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: _buildThemeSearchField(),
-            ),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 200),
-              child: Obx(() => _buildCustomThemeList()),
-            ),
           ],
         ),
 
@@ -171,22 +166,16 @@ extension _SettingsSections on _SettingsDialogState {
                     ),
                     const SizedBox(width: 8),
                     _CustomButton(
-                      label: 'Scan fonts',
-                      onTap: _fontService.refreshFonts,
+                      key: const ValueKey<String>('open-font-picker'),
+                      label: 'Change...',
+                      onTap: () => showAppDialog<void>(
+                        builder: (BuildContext _) => const FontPickerDialog(),
+                      ),
                     ),
                   ],
                 ),
               );
             }),
-            _CustomDivider(),
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: _buildFontSearchField(),
-            ),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 200),
-              child: Obx(() => _buildCustomFontList()),
-            ),
           ],
         ),
 
@@ -739,208 +728,6 @@ extension _SettingsSections on _SettingsDialogState {
     );
   }
 
-  Widget _buildThemeSearchField() {
-    return Container(
-      height: 28,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
-        color: context.colors.input,
-        borderRadius: BorderRadius.circular(5),
-        border: Border.all(color: context.colors.cardBorder),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.search, size: 13, color: context.colors.textFaint),
-          const SizedBox(width: 6),
-          Expanded(
-            child: TextField(
-              controller: _themeSearchController,
-              onChanged: (val) =>
-                  _update(() => _themeQuery = val.trim().toLowerCase()),
-              cursorHeight: 12,
-              style: TextStyle(
-                fontSize: 11.5,
-                color: context.colors.textPrimary,
-              ),
-              decoration: InputDecoration(
-                isDense: true,
-                filled: false,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                contentPadding: EdgeInsets.zero,
-                hintText: 'Search icon themes...',
-                hintStyle: TextStyle(
-                  fontSize: 11.5,
-                  color: context.colors.textFaint,
-                ),
-              ),
-            ),
-          ),
-          if (_themeQuery.isNotEmpty)
-            GestureDetector(
-              onTap: () {
-                _themeSearchController.clear();
-                _update(() => _themeQuery = '');
-              },
-              child: Icon(
-                Icons.close,
-                size: 12,
-                color: context.colors.textFaint,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCustomThemeList() {
-    final String selected = _iconService.themeName.value;
-    final List<_ThemeChoice> choices = [
-      _ThemeChoice(name: '', path: null),
-      for (final theme in _iconService.themes)
-        if (_themeQuery.isEmpty ||
-            theme.name.toLowerCase().contains(_themeQuery))
-          _ThemeChoice(name: theme.name, path: theme.path),
-    ];
-
-    if (_iconService.themes.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: EdgeInsets.all(16),
-          child: Text(
-            'No installed icon themes found.',
-            style: TextStyle(fontSize: 12, color: context.colors.textSecondary),
-          ),
-        ),
-      );
-    }
-
-    return ListView.builder(
-      // Pre-build theme rows so their (async) icon previews resolve before
-      // they become visible while scrolling.
-      scrollCacheExtent: const ScrollCacheExtent.pixels(400),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      itemCount: choices.length,
-      itemBuilder: (context, index) {
-        final choice = choices[index];
-        return _CustomThemeRow(
-          choice: choice,
-          selected: choice.name == selected,
-          onTap: () => _selectIconTheme(choice.name),
-        );
-      },
-    );
-  }
-
-  Widget _buildFontSearchField() {
-    return Container(
-      height: 28,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
-        color: context.colors.input,
-        borderRadius: BorderRadius.circular(5),
-        border: Border.all(color: context.colors.cardBorder),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.search, size: 13, color: context.colors.textFaint),
-          const SizedBox(width: 6),
-          Expanded(
-            child: TextField(
-              controller: _fontSearchController,
-              onChanged: (val) =>
-                  _update(() => _fontQuery = val.trim().toLowerCase()),
-              cursorHeight: 12,
-              style: TextStyle(
-                fontSize: 11.5,
-                color: context.colors.textPrimary,
-              ),
-              decoration: InputDecoration(
-                isDense: true,
-                filled: false,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                contentPadding: EdgeInsets.zero,
-                hintText: 'Search fonts...',
-                hintStyle: TextStyle(
-                  fontSize: 11.5,
-                  color: context.colors.textFaint,
-                ),
-              ),
-            ),
-          ),
-          if (_fontQuery.isNotEmpty)
-            GestureDetector(
-              onTap: () {
-                _fontSearchController.clear();
-                _update(() => _fontQuery = '');
-              },
-              child: Icon(
-                Icons.close,
-                size: 12,
-                color: context.colors.textFaint,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCustomFontList() {
-    final String selected = _fontService.fontFamily.value;
-    final List<String> filtered = [
-      '',
-      for (final font in _fontService.fonts)
-        if (_fontQuery.isEmpty || font.toLowerCase().contains(_fontQuery)) font,
-    ];
-
-    if (_fontService.isLoading.value && _fontService.fonts.isEmpty) {
-      return ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        children: [
-          _CustomFontRow(
-            fontName: '',
-            isDefault: true,
-            selected: selected.isEmpty,
-            onTap: () => _selectFont(''),
-          ),
-          const Padding(
-            padding: EdgeInsets.all(10),
-            child: Center(
-              child: SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-
-    return ListView.builder(
-      // Build rows ahead of the viewport so hover/font/icon work finishes
-      // before they slide into view; otherwise scrolling pops content in.
-      scrollCacheExtent: const ScrollCacheExtent.pixels(400),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      itemCount: filtered.length,
-      itemBuilder: (context, index) {
-        final String fontName = filtered[index];
-        final bool isDefault = fontName.isEmpty;
-        final bool isSelected = fontName == selected;
-
-        return _CustomFontRow(
-          fontName: fontName,
-          isDefault: isDefault,
-          selected: isSelected,
-          onTap: () => _selectFont(fontName),
-        );
-      },
-    );
-  }
-
   // ==========================================
   // Helpers
   // ==========================================
@@ -957,28 +744,6 @@ extension _SettingsSections on _SettingsDialogState {
 
   void _showInfoMessage(String title, String message) {
     showAppToast(title: title, message: message);
-  }
-
-  Future<void> _selectIconTheme(String name) async {
-    await _iconService.setTheme(name);
-    if (!mounted) return;
-
-    showAppToast(
-      title: 'Icon theme changed',
-      message: name.isEmpty ? 'Application default' : name,
-      variant: AppToastVariant.success,
-    );
-  }
-
-  Future<void> _selectFont(String fontName) async {
-    await _fontService.setFont(fontName);
-    if (!mounted) return;
-
-    showAppToast(
-      title: 'Font changed',
-      message: fontName.isEmpty ? 'Application default' : fontName,
-      variant: AppToastVariant.success,
-    );
   }
 
   Future<void> _selectBaseTheme(String id) async {

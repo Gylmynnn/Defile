@@ -168,7 +168,7 @@ class _CustomSettingRow extends StatelessWidget {
 }
 
 class _CustomButton extends StatelessWidget {
-  const _CustomButton({required this.label, required this.onTap});
+  const _CustomButton({super.key, required this.label, required this.onTap});
 
   final String label;
   final VoidCallback onTap;

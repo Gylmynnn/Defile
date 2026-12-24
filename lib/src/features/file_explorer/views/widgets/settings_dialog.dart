@@ -16,13 +16,16 @@ import '../../services/portal_file_chooser_service.dart';
 import '../../services/theme_service.dart';
 import '../../services/update_check_service.dart';
 import '../../services/window_controls_service.dart';
+import '../../utils/app_dialog_route.dart';
 import '../../utils/app_toast.dart';
 import 'app_button.dart';
+import 'app_dialog.dart';
 import 'entry_glyphs.dart';
 import 'hover_region.dart';
 import 'themed_icon.dart';
 
 part 'settings_controls.dart';
+part 'settings_pickers.dart';
 part 'settings_sections.dart';
 
 /// Sections available in the settings popup.
@@ -136,13 +139,9 @@ class SettingsDialog extends StatefulWidget {
 
 class _SettingsDialogState extends State<SettingsDialog> {
   final TextEditingController _searchController = TextEditingController();
-  final TextEditingController _themeSearchController = TextEditingController();
-  final TextEditingController _fontSearchController = TextEditingController();
 
   SettingsSection _activeSection = SettingsSection.about;
   String _searchQuery = '';
-  String _themeQuery = '';
-  String _fontQuery = '';
 
   // Default file manager state (Linux). Null = unknown / unsupported.
   final DefaultFileManagerService _defaultFileManagerService =
@@ -193,13 +192,9 @@ class _SettingsDialogState extends State<SettingsDialog> {
   @override
   void initState() {
     super.initState();
-    // Services already warm these up at startup. Only refresh when empty, and
-    // never block the first frame: the dialog should open instantly.
+    // Keep opening Settings instant: the icon and font lists are loaded lazily
+    // by their own picker popups, not while this dialog builds.
     Future.microtask(() {
-      if (_iconService.themes.isEmpty) _iconService.refreshThemes();
-      if (Get.isRegistered<FontService>() && _fontService.fonts.isEmpty) {
-        _fontService.refreshFonts();
-      }
       _refreshDefaultFileManagerStatus();
       _isPortalRegistered = _portalChooserService.isRegisteredAsPortal;
       _loadAppVersion();
@@ -322,8 +317,6 @@ class _SettingsDialogState extends State<SettingsDialog> {
   @override
   void dispose() {
     _searchController.dispose();
-    _themeSearchController.dispose();
-    _fontSearchController.dispose();
     super.dispose();
   }
 

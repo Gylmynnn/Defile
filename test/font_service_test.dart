@@ -43,7 +43,7 @@ void main() {
     expect(service.fontFamily.value, '');
   });
 
-  testWidgets('SettingsDialog has a System Font tab and can select a font', (
+  testWidgets('Settings opens the font picker as a separate popup', (
     tester,
   ) async {
     Get.put(IconThemeService());
@@ -61,7 +61,10 @@ void main() {
     addTearDown(() => tester.runAsync(() => fontService.setFont(originalFont)));
 
     await tester.pumpWidget(
-      const MaterialApp(home: Scaffold(body: SettingsDialog())),
+      MaterialApp(
+        navigatorKey: Get.key,
+        home: const Scaffold(body: SettingsDialog()),
+      ),
     );
 
     expect(find.text('Appearance'), findsOneWidget);
@@ -77,37 +80,67 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Display font'), findsOneWidget);
-    expect(find.text('Application default'), findsWidgets);
+    final String currentDisplay = fontService.fontFamily.value.isEmpty
+        ? 'Application default'
+        : fontService.fontFamily.value;
+    expect(find.text(currentDisplay), findsWidgets);
+    // The font list only lives in its own popup, not inline in Settings.
+    expect(find.text('Scan fonts'), findsNothing);
 
-    // Search for a font using the font search field
-    final fontSearchFinder = find.widgetWithText(TextField, '');
-    if (fontSearchFinder.evaluate().isNotEmpty) {
-      await tester.enterText(fontSearchFinder.last, 'Sans');
-      await tester.pumpAndSettle();
+    final Finder openFontPicker = find.byKey(
+      const ValueKey<String>('open-font-picker'),
+    );
+    await tester.ensureVisible(openFontPicker);
+    await tester.pumpAndSettle();
+    await tester.tap(openFontPicker);
+    await tester.pumpAndSettle();
 
-      await tester.enterText(fontSearchFinder.last, '');
-      await tester.pumpAndSettle();
-    }
+    expect(find.byType(FontPickerDialog), findsOneWidget);
+    expect(find.text('Scan fonts'), findsOneWidget);
 
-    // Pick the first non-default font if any
+    // Search for a font inside the popup.
+    final Finder fontSearchFinder = find.descendant(
+      of: find.byType(FontPickerDialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(fontSearchFinder, 'Sans');
+    await tester.pumpAndSettle();
+
+    await tester.enterText(fontSearchFinder, '');
+    await tester.pumpAndSettle();
+
+    // Pick the first non-default font if any.
     if (fontService.fonts.isNotEmpty) {
       final String firstFont = fontService.fonts.first;
-      final target = find.text(firstFont);
+      final Finder target = find.descendant(
+        of: find.byType(FontPickerDialog),
+        matching: find.text(firstFont),
+      );
       if (target.evaluate().isNotEmpty) {
         await tester.tap(target.first);
         await tester.pumpAndSettle();
 
         expect(fontService.fontFamily.value, firstFont);
+        expect(find.byType(FontPickerDialog), findsNothing);
       }
     }
 
-    // Reset back to default
-    final defaultFontFinder = find.text('Application default').last;
+    // Reopen the popup and reset back to the application default.
+    await tester.ensureVisible(openFontPicker);
+    await tester.pumpAndSettle();
+    await tester.tap(openFontPicker);
+    await tester.pumpAndSettle();
+
+    final Finder defaultFontFinder = find.descendant(
+      of: find.byType(FontPickerDialog),
+      matching: find.text('Application default'),
+    );
     await tester.ensureVisible(defaultFontFinder);
     await tester.pumpAndSettle();
     await tester.tap(defaultFontFinder);
     await tester.pumpAndSettle();
 
     expect(fontService.fontFamily.value, '');
+    expect(find.byType(FontPickerDialog), findsNothing);
   });
 }
