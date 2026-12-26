@@ -37,12 +37,15 @@ INSTALL_PATH := $(INSTALL_DIR)/Defile.AppImage
 PORTAL_UNIT := xdg-desktop-portal
 
 .DEFAULT_GOAL := install
-.PHONY: all build install run stop portal-restart test check clean deb rpm packages
+.PHONY: all build portal install run stop portal-restart test check clean deb rpm packages
 
 all: install
 
+portal:
+	cargo build --release --manifest-path linux/portal/Cargo.toml
+
 build:
-	VERSION="$(VERSION)" SKIP_BUILD="$(SKIP_BUILD)" bash scripts/build_appimage.sh
+	VERSION="$(VERSION)" SKIP_BUILD="$(SKIP_BUILD)" SKIP_PORTAL_BUILD="$(SKIP_PORTAL_BUILD)" bash scripts/build_appimage.sh
 
 # Kill every instance BEFORE touching the AppImage file: the squashfs mount
 # reads pages lazily, so replacing the file under a live process ends in a
@@ -51,8 +54,10 @@ build:
 # never mentions the AppImage path, hence the extra patterns. Brackets ([.],
 # [--]) keep pkill from matching the recipe's own command line.
 stop:
+	-pkill -x "defile-portal" 2>/dev/null
 	-pkill -f "Defile[.]AppImage" 2>/dev/null
 	-pkill -f "defile [--]dbus-portal" 2>/dev/null
+	-pkill -f "defile [--]portal-pick" 2>/dev/null
 	-pkill -f "/tmp/[.]mount_Defile" 2>/dev/null
 	-pkill -f "bundle/[d]efile" 2>/dev/null
 	@sleep 1
@@ -83,14 +88,14 @@ run:
 	"$(INSTALL_PATH)"
 
 deb:
-	VERSION="$(VERSION)" ARCH="$(ARCH)" SKIP_BUILD="$(SKIP_BUILD)" bash scripts/build_deb.sh
+	VERSION="$(VERSION)" ARCH="$(ARCH)" SKIP_BUILD="$(SKIP_BUILD)" SKIP_PORTAL_BUILD="$(SKIP_PORTAL_BUILD)" bash scripts/build_deb.sh
 
 rpm:
-	VERSION="$(VERSION)" ARCH="$(ARCH)" SKIP_BUILD="$(SKIP_BUILD)" bash scripts/build_rpm.sh
+	VERSION="$(VERSION)" ARCH="$(ARCH)" SKIP_BUILD="$(SKIP_BUILD)" SKIP_PORTAL_BUILD="$(SKIP_PORTAL_BUILD)" bash scripts/build_rpm.sh
 
 packages: build
-	@$(MAKE) --no-print-directory deb SKIP_BUILD=1
-	@$(MAKE) --no-print-directory rpm SKIP_BUILD=1
+	@$(MAKE) --no-print-directory deb SKIP_BUILD=1 SKIP_PORTAL_BUILD=1
+	@$(MAKE) --no-print-directory rpm SKIP_BUILD=1 SKIP_PORTAL_BUILD=1
 
 test:
 	flutter analyze

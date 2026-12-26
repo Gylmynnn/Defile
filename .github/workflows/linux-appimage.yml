@@ -101,7 +101,9 @@ jobs:
           fi
 
       - name: Build Linux release
-        run: flutter build linux --release
+        run: |
+          flutter build linux --release
+          cargo build --release --manifest-path linux/portal/Cargo.toml
 
       - name: Build AppImage
         shell: bash
@@ -112,7 +114,7 @@ jobs:
           MAX_GLIBC: "2.35"
         run: |
           chmod +x scripts/build_appimage.sh
-          SKIP_BUILD=1 scripts/build_appimage.sh
+          SKIP_BUILD=1 SKIP_PORTAL_BUILD=1 scripts/build_appimage.sh
 
       - name: Build .deb
         shell: bash
@@ -120,7 +122,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.value }}
         run: |
           chmod +x scripts/build_deb.sh
-          SKIP_BUILD=1 scripts/build_deb.sh
+          SKIP_BUILD=1 SKIP_PORTAL_BUILD=1 scripts/build_deb.sh
           dpkg-deb --info build/deb/*.deb
           # head closes the pipe early (SIGPIPE) which fails under `pipefail`,
           # so don't let the preview pipe fail the job.
@@ -132,7 +134,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.value }}
         run: |
           chmod +x scripts/build_rpm.sh
-          SKIP_BUILD=1 scripts/build_rpm.sh
+          SKIP_BUILD=1 SKIP_PORTAL_BUILD=1 scripts/build_rpm.sh
           # See above: preview pipe must not fail the job on SIGPIPE.
           rpm -qlp build/rpm/RPMS/*/*.rpm | head -n 30 || true
 

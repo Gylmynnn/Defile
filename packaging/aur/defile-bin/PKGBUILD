@@ -36,6 +36,9 @@ package() {
   mkdir -p "${pkgdir}/opt/defile"
   cp -a "${srcdir}/squashfs-root/usr/bin/." "${pkgdir}/opt/defile/"
   chmod 755 "${pkgdir}/opt/defile/defile"
+  if [ -f "${pkgdir}/opt/defile/defile-portal" ]; then
+    chmod 755 "${pkgdir}/opt/defile/defile-portal"
+  fi
 
   install -dm755 "${pkgdir}/usr/bin"
   ln -s /opt/defile/defile "${pkgdir}/usr/bin/defile"

@@ -55,6 +55,7 @@ case "$ARCH" in
 esac
 
 BUNDLE="${BUNDLE:-build/linux/$FLUTTER_BUNDLE_ARCH/release/bundle}"
+PORTAL_BIN="${PORTAL_BIN:-linux/portal/target/release/defile-portal}"
 STAGEDIR="${STAGEDIR:-build/deb/${APP_NAME}_${VERSION}_${DEB_ARCH}}"
 OUT="${OUT:-build/deb/${APP_NAME}_${VERSION}_${DEB_ARCH}.deb}"
 ICON_SRC="${ICON_SRC:-macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_512.png}"
@@ -77,6 +78,17 @@ if ! command -v dpkg-deb >/dev/null 2>&1; then
   exit 1
 fi
 
+if [ "${SKIP_PORTAL_BUILD:-0}" != "1" ]; then
+  echo "==> cargo build --release (defile-portal)"
+  cargo build --release --manifest-path linux/portal/Cargo.toml
+fi
+
+if [ ! -x "$PORTAL_BIN" ]; then
+  echo "Missing defile-portal binary: $PORTAL_BIN" >&2
+  echo "Run 'cargo build --release --manifest-path linux/portal/Cargo.toml' first, or unset SKIP_PORTAL_BUILD." >&2
+  exit 1
+fi
+
 echo "==> staging .deb in $STAGEDIR"
 rm -rf "$STAGEDIR"
 mkdir -p \
@@ -88,6 +100,7 @@ mkdir -p \
 
 cp -a "$BUNDLE/." "$STAGEDIR/opt/$APP_NAME/"
 chmod 755 "$STAGEDIR/opt/$APP_NAME/$APP_NAME"
+install -m 755 "$PORTAL_BIN" "$STAGEDIR/opt/$APP_NAME/defile-portal"
 ln -s "/opt/$APP_NAME/$APP_NAME" "$STAGEDIR/usr/bin/$APP_NAME"
 
 if [ -f "$DESKTOP_SRC" ]; then

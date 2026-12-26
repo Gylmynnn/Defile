@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:defile/src/features/file_explorer/controllers/explorer_tabs_controller.dart';
@@ -72,6 +73,65 @@ void main() {
     );
     expect(dirReq.title, 'Select Folder');
     expect(dirReq.actionLabel, 'Select Folder');
+  });
+
+  test('PortalFileChooserService IPC round-trip completes and handles close', () async {
+    final Directory tempDir = Directory.systemTemp.createTempSync(
+      'defile_portal_ipc_',
+    );
+    addTearDown(() {
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+    });
+
+    final String socketPath = '${tempDir.path}/portal.sock';
+    final ServerSocket server = await ServerSocket.bind(
+      InternetAddress(socketPath, type: InternetAddressType.unix),
+      0,
+    );
+    addTearDown(server.close);
+
+    final Future<String> serverReply = () async {
+      final Socket client = await server.first;
+      client.write(
+        '${jsonEncode(<String, Object?>{
+          'handlePath': '/req/ipc',
+          'appId': 'org.localsend.localsend_app',
+          'isDirectoryMode': false,
+          'multiple': true,
+          'acceptLabel': '_Send',
+          'dialogTitle': 'Choose files',
+          'currentFolder': tempDir.path,
+          'saveMode': false,
+          'suggestedName': null,
+        })}\n',
+      );
+      await client.flush();
+      final String reply = await utf8.decoder.bind(client).join();
+      await client.close();
+      return reply.trim();
+    }();
+
+    bool settled = false;
+    final PortalFileChooserService service = PortalFileChooserService()
+      ..onSettled = () => settled = true;
+    final PortalPickRequest? req = await service.connectIpc(socketPath);
+
+    expect(req, isNotNull);
+    expect(req!.handlePath, '/req/ipc');
+    expect(req.appId, 'org.localsend.localsend_app');
+    expect(req.actionLabel, 'Send');
+    expect(req.multiple, isTrue);
+    expect(req.currentFolder, tempDir.path);
+
+    final String pickedPath = '${tempDir.path}/hello world.txt';
+    await service.completeRequest(req, <String>[pickedPath]);
+
+    final Map<String, dynamic> decoded =
+        jsonDecode(await serverReply) as Map<String, dynamic>;
+    expect(settled, isTrue);
+    expect(decoded['response'], 0);
+    expect(decoded['writable'], isTrue);
+    expect(decoded['uris'], <String>[Uri.file(pickedPath).toString()]);
   });
 
   testWidgets(

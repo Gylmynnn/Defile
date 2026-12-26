@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:defile/src/features/file_explorer/bindings/file_explorer_binding.dart';
 import 'package:defile/src/features/file_explorer/controllers/explorer_tabs_controller.dart';
+import 'package:defile/src/features/file_explorer/controllers/file_explorer_controller.dart';
 import 'package:defile/src/features/file_explorer/controllers/portal_pick_controller.dart';
 import 'package:defile/src/features/file_explorer/services/drive_service.dart';
 import 'package:defile/src/features/file_explorer/services/file_manager1_service.dart';
@@ -18,27 +19,13 @@ import 'package:window_manager/window_manager.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
-class _PortalBackendWindowListener extends WindowListener {
+class _PortalPickWindowListener extends WindowListener {
   @override
   void onWindowClose() async {
     if (Get.isRegistered<PortalPickController>()) {
-      final PortalPickController picker = Get.find<PortalPickController>();
-      picker.markWindowUnwanted();
-      if (picker.queue.isNotEmpty) {
-        await picker.cancelAll();
-        return;
-      }
+      await Get.find<PortalPickController>().cancelAll();
     }
-    await windowManager.hide();
-  }
-
-  @override
-  void onWindowEvent(String eventName) {
-    if (eventName != 'show') return;
-    if (!Get.isRegistered<PortalPickController>()) return;
-    final PortalPickController picker = Get.find<PortalPickController>();
-    if (picker.queue.isNotEmpty || picker.windowWanted) return;
-    windowManager.hide();
+    exit(0);
   }
 }
 
@@ -47,37 +34,22 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   PaintingBinding.instance.imageCache.maximumSizeBytes = 16 << 20;
   PaintingBinding.instance.imageCache.maximumSize = 60;
-  final bool portalBackend = args.contains('--dbus-portal');
-  final PortalFileChooserService fileChooser = PortalFileChooserService();
-  final FileManager1Service fileManager = FileManager1Service();
 
-  final List<dynamic> initResults = await Future.wait<dynamic>(
-    <Future<dynamic>>[
-      RustLib.init(),
-      windowManager.ensureInitialized(),
-      fileManager.start(),
-      fileChooser.start(),
-    ],
-  );
-
-  final bool fileChooserClaimed = initResults[3] as bool;
-  Get.put(
-    PortalPickController(
-      idleExitAfter: portalBackend
-          ? Duration(
-              seconds:
-                  int.tryParse(
-                    Platform.environment['DEFILE_PORTAL_IDLE_EXIT_SECS'] ?? '',
-                  ) ??
-                  300,
-            )
-          : null,
-    ),
-  );
-  Get.put(fileChooser);
-  if (portalBackend && !fileChooserClaimed) {
-    exit(0);
+  final String? portalSocketPath = _resolvePortalSocketPath(args);
+  if (portalSocketPath != null) {
+    await _runPortalPicker(portalSocketPath);
+    return;
   }
+
+  final FileManager1Service fileManager = FileManager1Service();
+  await Future.wait<dynamic>(<Future<dynamic>>[
+    RustLib.init(),
+    windowManager.ensureInitialized(),
+    fileManager.start(),
+  ]);
+
+  Get.put(PortalPickController());
+  Get.put(PortalFileChooserService());
 
   ExplorerTabsController.launchPath = _resolveLaunchPath(args);
 
@@ -91,36 +63,95 @@ Future<void> main(List<String> args) async {
     iconThemeService.init(),
   ]);
 
-  final windowOptions = WindowOptions(
-    titleBarStyle: TitleBarStyle.hidden,
-    skipTaskbar: portalBackend,
-  );
-
-  if (portalBackend) {
-    windowManager.addListener(_PortalBackendWindowListener());
-  }
+  final windowOptions = WindowOptions(titleBarStyle: TitleBarStyle.hidden);
 
   await windowManager.waitUntilReadyToShow(windowOptions, () async {
-    if (portalBackend) {
-      await windowManager.setTitle('Defile — File Chooser');
-      await windowManager.setPreventClose(true);
-      await windowManager.hide();
-      return;
-    }
     await windowManager.show();
     await windowManager.focus();
   });
 
-  FileExplorerBinding(autoMountDrives: !portalBackend).dependencies();
+  FileExplorerBinding().dependencies();
   await Get.find<WindowControlsService>().init();
   await Get.find<DriveService>().init();
   runApp(const RootApp());
-  if (portalBackend) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      windowManager.hide();
-    });
-    unawaited(fileChooser.ensureFrontendWired());
+}
+
+/// Runs Defile solely as an on-demand file chooser dialog spawned by
+/// `defile-portal`. Exits immediately once the user confirms, cancels, or
+/// closes the window (or when the caller cancels over IPC).
+Future<void> _runPortalPicker(String socketPath) async {
+  final PortalFileChooserService fileChooser = PortalFileChooserService()
+    ..onSettled = () => exit(0);
+
+  final PortalPickRequest? request = await fileChooser.connectIpc(
+    socketPath,
+    onRemoteClose: () => exit(0),
+  );
+  if (request == null) {
+    exit(1);
   }
+
+  await Future.wait<dynamic>(<Future<dynamic>>[
+    RustLib.init(),
+    windowManager.ensureInitialized(),
+  ]);
+
+  final PortalPickController picker = Get.put(PortalPickController())
+    ..loadInitialRequest(request);
+  Get.put(fileChooser);
+
+  ExplorerTabsController.launchPath = request.currentFolder;
+
+  final fontService = Get.put(FontService());
+  final themeService = Get.put(ThemeService());
+  final iconThemeService = Get.put(IconThemeService());
+
+  await Future.wait(<Future<void>>[
+    fontService.init(),
+    themeService.init(),
+    iconThemeService.init(),
+  ]);
+
+  windowManager.addListener(_PortalPickWindowListener());
+  final windowOptions = WindowOptions(
+    titleBarStyle: TitleBarStyle.hidden,
+    skipTaskbar: true,
+  );
+
+  FileExplorerBinding(autoMountDrives: false).dependencies();
+  if (Get.isRegistered<ExplorerTabsController>()) {
+    Get.find<ExplorerTabsController>().focusedController.setViewMode(
+      ExplorerViewMode.compact,
+    );
+  }
+
+  await Get.find<WindowControlsService>().init();
+  await Get.find<DriveService>().init();
+
+  await windowManager.waitUntilReadyToShow(windowOptions, () async {
+    // Keep the "File Chooser" token stable — compositor float rules match it.
+    await windowManager.setTitle('${picker.visible?.title ?? 'File Chooser'} — File Chooser');
+    await windowManager.setPreventClose(true);
+    await windowManager.show();
+    await windowManager.focus();
+  });
+
+  runApp(const RootApp());
+}
+
+String? _resolvePortalSocketPath(List<String> args) {
+  for (int i = 0; i < args.length; i++) {
+    final String arg = args[i];
+    if (arg == '--portal-pick' && i + 1 < args.length) {
+      final String path = args[i + 1].trim();
+      return path.isEmpty ? null : path;
+    }
+    if (arg.startsWith('--portal-pick=')) {
+      final String path = arg.substring('--portal-pick='.length).trim();
+      return path.isEmpty ? null : path;
+    }
+  }
+  return null;
 }
 
 String? _resolveLaunchPath(List<String> args) {

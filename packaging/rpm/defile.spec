@@ -42,6 +42,9 @@ mkdir -p "%{buildroot}/usr/share/icons/hicolor/512x512/apps"
 
 cp -a "%{_bundle}/." "%{buildroot}/opt/%{name}/"
 chmod 755 "%{buildroot}/opt/%{name}/%{name}"
+if [ -n "%{_portal_bin}" ] && [ -f "%{_portal_bin}" ]; then
+  install -m 755 "%{_portal_bin}" "%{buildroot}/opt/%{name}/defile-portal"
+fi
 ln -s "/opt/%{name}/%{name}" "%{buildroot}/usr/bin/%{name}"
 
 # Desktop entry: prefer the repo template, fall back to an inline one so a

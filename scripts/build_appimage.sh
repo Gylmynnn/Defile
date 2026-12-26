@@ -31,6 +31,7 @@ if [ "$ARCH" != "$HOST_APPIMAGE_ARCH" ]; then
 fi
 
 BUNDLE="${BUNDLE:-build/linux/$FLUTTER_BUNDLE_ARCH/release/bundle}"
+PORTAL_BIN="${PORTAL_BIN:-linux/portal/target/release/defile-portal}"
 APPDIR="${APPDIR:-build/appimage/AppDir-$ARCH}"
 OUT="${OUT:-build/appimage/${DISPLAY_NAME}-${VERSION}-${ARCH}.AppImage}"
 TOOL_DIR="${TOOL_DIR:-build/appimage/tools}"
@@ -48,6 +49,17 @@ if [ ! -d "$BUNDLE" ]; then
   exit 1
 fi
 
+if [ "${SKIP_PORTAL_BUILD:-0}" != "1" ]; then
+  echo "==> cargo build --release (defile-portal)"
+  cargo build --release --manifest-path linux/portal/Cargo.toml
+fi
+
+if [ ! -x "$PORTAL_BIN" ]; then
+  echo "Missing defile-portal binary: $PORTAL_BIN" >&2
+  echo "Run 'cargo build --release --manifest-path linux/portal/Cargo.toml' first, or unset SKIP_PORTAL_BUILD." >&2
+  exit 1
+fi
+
 echo "==> assembling AppDir"
 rm -rf "$APPDIR"
 mkdir -p \
@@ -55,6 +67,7 @@ mkdir -p \
   "$APPDIR/usr/share/applications" \
   "$APPDIR/usr/share/icons/hicolor/512x512/apps"
 cp -a "$BUNDLE/." "$APPDIR/usr/bin/"
+install -m 755 "$PORTAL_BIN" "$APPDIR/usr/bin/defile-portal"
 
 # Plugin libraries live in usr/bin/lib. RUNPATH only covers the executable's
 # direct dependencies, so the directory is exported for transitive plugin loads.
@@ -154,7 +167,7 @@ while read -r elf; do
     missing=1
   done < <(LD_LIBRARY_PATH="$LIBS_DIR" ldd "$elf" 2>/dev/null | grep "not found" || true)
 done < <(find "$APPDIR/usr/bin" -maxdepth 2 -type f \
-  \( -name "$APP_NAME" -o -name 'ffmpeg' -o -name '*.so' -o -name '*.so.*' \))
+  \( -name "$APP_NAME" -o -name 'defile-portal' -o -name 'ffmpeg' -o -name '*.so' -o -name '*.so.*' \))
 if [ "$missing" -ne 0 ]; then
   echo "The AppImage is not self-contained; bundle the libraries above." >&2
   exit 1
@@ -163,7 +176,7 @@ fi
 if command -v objdump >/dev/null 2>&1; then
   glibc="$(
     find "$APPDIR/usr/bin" -maxdepth 2 -type f \
-      \( -name "$APP_NAME" -o -name 'ffmpeg' -o -name '*.so' -o -name '*.so.*' \) -print0 |
+      \( -name "$APP_NAME" -o -name 'defile-portal' -o -name 'ffmpeg' -o -name '*.so' -o -name '*.so.*' \) -print0 |
       xargs -0 -r objdump -T 2>/dev/null |
       grep -o 'GLIBC_[0-9.]*' | sed 's/^GLIBC_//' | sort -Vu | tail -n 1
   )"

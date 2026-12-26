@@ -54,6 +54,7 @@ case "$ARCH" in
 esac
 
 BUNDLE="${BUNDLE:-build/linux/$FLUTTER_BUNDLE_ARCH/release/bundle}"
+PORTAL_BIN="${PORTAL_BIN:-linux/portal/target/release/defile-portal}"
 SPEC="${SPEC:-packaging/rpm/defile.spec}"
 RPM_TOPDIR="${RPM_TOPDIR:-$ROOT/build/rpm}"
 OUT="${OUT:-$RPM_TOPDIR/RPMS/$RPM_ARCH/${APP_NAME}-${VERSION}-${RELEASE}.$RPM_ARCH.rpm}"
@@ -85,6 +86,19 @@ if [ ! -f "$SPEC" ]; then
   exit 1
 fi
 
+if [ "${SKIP_PORTAL_BUILD:-0}" != "1" ]; then
+  echo "==> cargo build --release (defile-portal)"
+  cargo build --release --manifest-path linux/portal/Cargo.toml
+fi
+
+if [ ! -x "$PORTAL_BIN" ]; then
+  echo "Missing defile-portal binary: $PORTAL_BIN" >&2
+  echo "Run 'cargo build --release --manifest-path linux/portal/Cargo.toml' first, or unset SKIP_PORTAL_BUILD." >&2
+  exit 1
+fi
+
+PORTAL_ABS="$(cd "$(dirname "$PORTAL_BIN")" && pwd)/$(basename "$PORTAL_BIN")"
+
 # rpmbuild wants an absolute _topdir and absolute source paths passed as defines.
 BUNDLE_ABS="$(cd "$BUNDLE" && pwd)"
 ICON_ABS=""
@@ -111,6 +125,7 @@ rpmbuild -bb "$SPEC" \
   --define "_displayname $DISPLAY_NAME" \
   --define "_summary $SUMMARY" \
   --define "_bundle $BUNDLE_ABS" \
+  --define "_portal_bin $PORTAL_ABS" \
   --define "_icon $ICON_ABS" \
   --define "_desktop $DESKTOP_ABS" \
   --define "_license $LICENSE_ABS" \
